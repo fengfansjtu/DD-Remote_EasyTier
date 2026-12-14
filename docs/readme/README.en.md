@@ -3,20 +3,21 @@
 
 <div align="center">
 
-<img src="../../design/logo-mark.svg" alt="DD-Remote" width="84" />
+<img src="../../design/logo-mark.svg" alt="DD-Remote (EasyTier Edition)" width="84" />
 
-# DD-Remote
+# DD-Remote (EasyTier Edition)
 
-Use the apps on your Android phone from a computer, tablet, or another phone, wherever you are.<br />
-No root required · Leaves your VPN slot free · No server to set up
+**A fork of [`ybblab/DD-Remote`](https://github.com/ybblab/DD-Remote) with the networking layer completely replaced by embedded userspace [EasyTier v2.7.1](https://github.com/EasyTier/EasyTier).**<br />
+No Tailscale account · No root required · Leaves your VPN slot free · Installs side-by-side with official DD-Remote
 
-[Download](https://github.com/ybblab/DD-Remote/releases) · [Website](https://dd-remote.ybblab.com)
+[Download Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) · [Upstream (ybblab/DD-Remote)](https://github.com/ybblab/DD-Remote)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square)](../../LICENSE)
+![Mesh](https://img.shields.io/badge/mesh-EasyTier_v2.7.1-0EA5E9?style=flat-square)
 ![Host](https://img.shields.io/badge/host-Android_13%2B-22A06B?style=flat-square)
 ![Controller](https://img.shields.io/badge/controller-macOS_%C2%B7_Windows_%C2%B7_Linux_%C2%B7_Android_%C2%B7_iOS-16181D?style=flat-square)
 
-[简体中文](../../README.md) · **English** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
+[简体中文](../../README.md) · **English**
 
 <br />
 
@@ -24,14 +25,38 @@ No root required · Leaves your VPN slot free · No server to set up
 
 </div>
 
+## Key Differences from Upstream DD-Remote
+
+This repository preserves the virtual display engine, hardware encoding, rootless input injection, and cross-platform UI from `ybblab/DD-Remote`, while replacing the entire Tailscale / Tailcat mesh layer with **EasyTier** and adapting defaults for Mainland China networks and side-by-side installation:
+
+| Aspect | Upstream (`ybblab/DD-Remote`) | This Fork (`DD-Remote_EasyTier`) |
+| --- | --- | --- |
+| **Mesh Layer** | Embedded Tailscale (`tsnet` / Tailcat) | Embedded **EasyTier v2.7.1** userspace helper (`easytier-helper`, `no_tun = true` + `smoltcp`) |
+| **Account & Control Plane** | Requires Tailscale / Tailcat login | **Zero third-party accounts**: connect Host and Controller by sharing the same `Network Name` and `Network Secret` |
+| **Default Public Nodes** | Tailscale DERP / upstream defaults | Ships with **4 verified Mainland China EasyTier public nodes**, and supports custom / self-hosted nodes |
+| **Side-by-Side Android IDs** | `com.ybblab.ddremote` / `com.ybblab.ddremote.controller` | Isolated IDs `com.ybblab.ddremote.easytier` / `com.ybblab.ddremote.controller.easytier` — **coexists without overwriting official APKs** |
+| **Release Automation** | Upstream manual release workflow | Automated GitHub Actions builds for **Android / Linux (`x86_64` & `aarch64`) / Windows (`x64`) / macOS (Universal)** |
+
+## EasyTier Mesh Setup
+
+1. **Configure matching network credentials**: On both **Host** and **Controller**, set the exact same:
+   - **Network Name**
+   - **Network Secret** (choose a strong private secret so unrelated devices cannot join your mesh)
+2. **Built-in default Mainland China public nodes** (ready out of the box, or replace with your self-hosted `easytier-core` peers):
+   - `tcp://183.230.36.171:11010`
+   - `tcp://et1.fuis.top:11010`
+   - `tcp://easytier.weiai.org.cn:11010`
+   - `wss://bja-etpbc.teleseon.cn`
+3. **Pair and connect**: Once both devices join the same EasyTier mesh, pair using the security verification code, one-time pairing code, and access password as usual.
+
 ## Features
 
 - **Remote access with the phone locked.** Apps run on an isolated virtual display while the physical screen stays dark and media audio stays off the phone’s speakers.
 - **No root required.** Choose wireless debugging, network debugging, Shizuku, or root.
 - **Only the apps you allow.** Apps you leave unselected are neither streamed nor available for remote input.
-- **Direct connections when available.** Connect over the same Wi-Fi network or peer to peer over the internet with WebRTC, with an encrypted relay as a fallback.
-- **No server to set up.** Tailscale is built in, so there’s no separate app to install. Your VPN slot stays free, and you don’t need a DD-Remote account.
-- **One interface across five platforms.** The Controller uses the same interface on macOS, Windows, Linux, Android, and iOS.
+- **Direct connections when available.** Connect over the same Wi-Fi network, peer-to-peer over the internet with WebRTC, or via EasyTier P2P / node relay fallback.
+- **No account & leaves your VPN slot free.** Embedded userspace EasyTier (`no_tun` + `smoltcp`) requires no separate VPN app and keeps Android's VPN slot available.
+- **One interface across five platforms.** The Controller shares the same web UI across macOS, Windows, Linux, Android, and iOS.
 
 ## How it works
 
@@ -39,27 +64,33 @@ No root required · Leaves your VPN slot free · No server to set up
 
 <p align="center"><img src="../../assets/images/network-paths.zh.svg" width="880" alt="Three network paths, from same-Wi-Fi and peer-to-peer connections to an encrypted relay" /></p>
 
-The Host runs the engine as Android’s shell user. The engine creates a virtual display, uses hardware video encoding, and injects input. Tailscale helps the devices find each other, and the video stream is encrypted between them. See the [architecture guide](../en/remote.md).
+The Host runs the engine as Android’s shell user to create a virtual display, encode video in hardware, and inject input. For remote discovery and traversal, `easytier-helper` (Rust `easytier v2.7.1` using a userspace `smoltcp` stack without creating a TUN interface) bridges control and media traffic between peers with end-to-end encryption. See the [architecture guide](../en/remote.md).
 
 ## Security
 
-- To pair, verify the security code, enter the one-time pairing code, and provide the access password.
+- Pairing requires checking the security verification code, entering a one-time pairing code, and verifying the access password.
 - Five consecutive incorrect passwords automatically remove the Controller.
-- A persistent notification on the phone lets you disconnect with one tap. Dismissing it stops remote access.
+- EasyTier credentials (`networkName`, `networkSecret`, and bridge secrets) are passed exclusively over a stdin JSON channel and never via command-line arguments.
+- A persistent notification on the phone lets you disconnect with one tap; dismissing it stops remote access.
 - Connection and sensitive permission logs are encrypted on the phone and cannot be edited or deleted.
 
-Report vulnerabilities privately as described in [SECURITY.md](../../SECURITY.md).
+See [SECURITY.md](../../SECURITY.md) for vulnerability reporting.
 
 ## Getting started
 
-1. Download from [Releases](https://github.com/ybblab/DD-Remote/releases). Install `Host` on the phone (Android 13+) and `Controller` on the device you’ll use to control it. New Android APKs require a 64-bit Android system.
-2. Follow the [website guide](https://dd-remote.ybblab.com/download/) to grant permissions and pair your devices. On iOS, [self-signing is required](../en/ios-install.md).
+1. Download release packages from [Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases):
+   - **Android Host**: `DD-Remote-Host-*-android.apk` (Android 13+, 64-bit `arm64-v8a` / `x86_64`, package `com.ybblab.ddremote.easytier`)
+   - **Android Controller**: `DD-Remote-Controller-*-android.apk` (Android 8.0+, package `com.ybblab.ddremote.controller.easytier`)
+   - **Desktop Controller**: Windows (`.exe`), macOS (`.dmg`), or Linux (`.tar.gz`)
+2. Grant wireless debugging / Shizuku permissions on the Host, set matching EasyTier `Network Name` & `Network Secret` on both sides, and pair. On iOS, [self-signing is required](../en/ios-install.md).
 
 ## Building from source
 
 ```sh
-scripts/build-tsnet.sh                                    # Tailscale
+scripts/build-easytier.sh                                 # Build embedded EasyTier (desktop + Android ABIs)
 host/android/gradlew -p host/android :app:assembleDebug   # Android Host
+scripts/build-android-controller.sh debug                 # Android Controller
+scripts/build-linux.sh                                    # Linux Controller
 scripts/build-macos.sh                                    # macOS Controller
 ```
 
@@ -67,18 +98,16 @@ See the [build guide](../en/build.md) for other platforms and tests.
 
 | Directory | Contents |
 | --- | --- |
-| `host/android/` | Host app, engine, virtual desktop, and embedded Tailscale |
+| `easytier-helper/` | Userspace EasyTier v2.7.1 mesh helper (shared by Host & Controller) |
+| `host/android/` | Host app, engine, virtual desktop, and EasyTier integration |
 | `controller/web/` | Control page shared by all Controllers |
-| `controller/core/` | Shared Go core |
-| `controller/*/` | Platform-specific window shells |
+| `controller/core/` | Shared Go core (`easytier-helper` process orchestration & tests) |
+| `controller/*/` | Platform-specific window shells (Android / iOS / Linux / macOS / Windows) |
 | `design/` | Brand assets and shared styles |
 
-## Contributing
+## Acknowledgements & License
 
-Issues and pull requests are welcome. Read the [contribution guide](../../CONTRIBUTING.md) before getting started. See the [changelog](../en/CHANGELOG.md) for version history.
-
-## License
-
-[Apache-2.0](../../LICENSE) · [Third-party notices](../../NOTICE)
-
-Tailscale is a trademark of Tailscale Inc. This project is unaffiliated with Tailscale Inc.
+- Upstream project: [ybblab/DD-Remote](https://github.com/ybblab/DD-Remote)
+- Mesh networking: [EasyTier/EasyTier](https://github.com/EasyTier/EasyTier)
+- Changelog: [English](../en/CHANGELOG.md) · [简体中文](../zh-CN/CHANGELOG.md)
+- License: [Apache-2.0](../../LICENSE) · [Third-party notices](../../NOTICE)
