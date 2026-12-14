@@ -59,6 +59,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: controller/core/go.mod
+          cache-dependency-path: controller/core/go.sum
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -175,6 +176,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: controller/core/go.mod
+          cache-dependency-path: controller/core/go.sum
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -253,6 +255,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: controller/core/go.mod
+          cache-dependency-path: controller/core/go.sum
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -278,7 +281,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -290,6 +293,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: controller/core/go.mod
+          cache-dependency-path: controller/core/go.sum
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -330,6 +334,7 @@ jobs:
 
   release:
     needs: [android, linux, windows, macos]
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
