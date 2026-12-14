@@ -12,7 +12,7 @@ android {
     namespace = "com.ybblab.ddremote.controller"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.ybblab.ddremote.controller"
+        applicationId = "com.ybblab.ddremote.controller.easytier"
         minSdk = 26
         resourceConfigurations += listOf("en", "zh")
         targetSdk = 35
@@ -20,6 +20,9 @@ android {
         // One version for every platform, kept in the repository's VERSION file.
         versionName = File(repo, "VERSION").readText().trim()
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = true
     }
     // Release builds are signed with the key named in the environment, as the host's are.
     signingConfigs {
@@ -47,6 +50,9 @@ android {
 val licenseAssets = layout.buildDirectory.dir("generated/licenseAssets")
 val copyLicenseAssets = tasks.register<Copy>("copyLicenseAssets") {
     from(File(repo, "LICENSE"), File(repo, "NOTICE"), File(repo, "controller/core/mobile/THIRD_PARTY_LICENSES.txt"))
+    from(File(repo, "easytier-helper/THIRD_PARTY_LICENSES.txt")) {
+        rename { "easytier-THIRD_PARTY_LICENSES.txt" }
+    }
     into(licenseAssets.map { it.dir("licenses") })
 }
 android.sourceSets.getByName("main").assets.srcDir(licenseAssets)

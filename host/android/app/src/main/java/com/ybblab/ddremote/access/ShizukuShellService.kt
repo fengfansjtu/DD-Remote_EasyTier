@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Binder
 import android.os.Process
 import androidx.annotation.Keep
+import com.ybblab.ddremote.BuildConfig
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
@@ -72,7 +73,7 @@ class ShizukuShellService : IShizukuShellService.Stub() {
     }
 
     private companion object {
-        const val OWNER_PACKAGE = "com.ybblab.ddremote"
+        const val OWNER_PACKAGE = BuildConfig.APPLICATION_ID
         const val SHELL_UID = 2000
         const val ROOT_UID = 0
         const val MAX_OUTPUT_CHARS = 128_000

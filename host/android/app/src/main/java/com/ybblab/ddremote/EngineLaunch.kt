@@ -8,8 +8,8 @@ package com.ybblab.ddremote
  * run under a small supervisor that restarts it if it ends unexpectedly.
  */
 object EngineLaunch {
-    const val DIRECTORY = "/data/local/tmp/com.ybblab.ddremote"
-    const val PROCESS_NAME = "ddremote_engine"
+    const val DIRECTORY = "/data/local/tmp/${BuildConfig.APPLICATION_ID}"
+    const val PROCESS_NAME = "ddremote_et_engine"
     private const val MAIN_CLASS = "com.ybblab.ddremote.engine.EngineMain"
     private const val LOG_ROTATE_BYTES = 262_144
     private const val RESTART_DELAY_SECONDS = 5

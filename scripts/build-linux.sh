@@ -23,8 +23,13 @@ strip "$out/dd-remote"
 cp "$root/design/ui.css" "$root/controller/core/shell/"; cp "$root/design/logo-controller.svg" "$root/controller/core/shell/logo.svg"
 (cd "$root/controller/core" &&
   CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath -ldflags "-s -w" -o "$out/ddremote-core" ./cmd/ddremote-core)
+if [ ! -f "$root/build/easytier/ddremote-easytier" ]; then
+  "$root/scripts/build-easytier.sh" desktop
+fi
+cp "$root/build/easytier/ddremote-easytier" "$out/ddremote-easytier"
 
 cp "$root/controller/linux/install.sh" "$root/controller/linux/com.ybblab.ddremote.controller.desktop" "$out/"
 cp "$root/design/logo-controller.svg" "$out/com.ybblab.ddremote.controller.svg"
 cp "$root/LICENSE" "$root/NOTICE" "$root/controller/core/THIRD_PARTY_LICENSES.txt" "$out/licenses/"
+cp "$root/easytier-helper/THIRD_PARTY_LICENSES.txt" "$out/licenses/easytier-THIRD_PARTY_LICENSES.txt"
 printf 'Built %s\n' "$out"

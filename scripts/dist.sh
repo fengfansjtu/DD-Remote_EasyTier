@@ -29,7 +29,7 @@ what=${1:-all}
 mkdir -p "$out"
 
 android() {
-  "$root/scripts/build-tsnet.sh"
+  "$root/scripts/build-easytier.sh" android
   if [ -n "${DDREMOTE_KEYSTORE:-}" ]; then
     (cd "$root/host/android" && ./gradlew -q :app:assembleRelease)
     cp "$root/host/android/app/build/outputs/apk/release/app-release.apk" "$out/DD-Remote-Host-$version-android.apk"

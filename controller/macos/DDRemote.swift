@@ -519,7 +519,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
 
     private var supportDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DDRemote/tailnet", isDirectory: true)
+            .appendingPathComponent("DDRemote/easytier", isDirectory: true)
     }
 
     private func startCore() {
@@ -876,7 +876,6 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             let path = url.standardized.path
             return path == "/ybblab/DD-Remote" || path.hasPrefix("/ybblab/DD-Remote/")
         }
-        if host == "login.tailscale.com" || host.hasSuffix(".tailscale.com") { return true }
         return false
     }
 
@@ -1042,7 +1041,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             }
         case "lan_qr_read":
             guard let request = body["request"] as? Int, let channel = body["channel"] as? String,
-                  ["lan", "tailcat"].contains(channel) else { return }
+                  ["lan", "easytier"].contains(channel) else { return }
             let prefix = "ddremote://\(channel)?"
             switch body["source"] as? String {
             case "camera": startPairingCamera(request: request, prefix: prefix)

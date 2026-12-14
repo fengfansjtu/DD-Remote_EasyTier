@@ -70,7 +70,7 @@ func keyAccount(dir string) string {
 const keyService = "DD-Remote"
 
 func hasSealedState(dir string) bool {
-	for _, name := range []string{"tailnet-state.sealed", "tokens.sealed", "accountless.sealed"} {
+	for _, name := range []string{"easytier.sealed", "tokens.sealed"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			return true
 		}

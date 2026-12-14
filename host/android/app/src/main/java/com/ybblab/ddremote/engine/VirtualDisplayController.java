@@ -111,7 +111,7 @@ final class VirtualDisplayController {
     });
     private final AtomicBoolean streamEncoding = new AtomicBoolean(false);
 
-    private static final ComponentName HOME = new ComponentName("com.ybblab.ddremote", "com.ybblab.ddremote.VirtualHomeActivity");
+    private static final ComponentName HOME = new ComponentName(EngineMain.PACKAGE, "com.ybblab.ddremote.VirtualHomeActivity");
     private volatile int displayId = -1;
     private volatile Set<String> allowedPackages = Set.of();
 
@@ -920,7 +920,7 @@ final class VirtualDisplayController {
                     && !lastLaunchedComponent.equals(snap.topComponent)) {
                 leaked = true;
             } else if (launchedPkg != null
-                    && !launchedPkg.equals("com.ybblab.ddremote")
+                    && !launchedPkg.equals(EngineMain.PACKAGE)
                     && launchedPkg.equals(snap.defaultTopPackage)
                     && !launchedPkg.equals(snap.topPackage)) {
                 leaked = true;

@@ -314,7 +314,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKScriptMess
 
     private func startCore() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = support.appendingPathComponent("DDRemote/tailnet", isDirectory: true)
+        let dir = support.appendingPathComponent("DDRemote/easytier", isDirectory: true)
         var noBackup = dir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -331,7 +331,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKScriptMess
         let updates = updatesDirectory.path
         worker.async { [host] in
             var error: NSError?
-            let url = DdcoreStart(dir.path, version, licenses, updates, name, platform, model, os, host, &error)
+            let url = DdcoreStart(dir.path, "", version, licenses, updates, name, platform, model, os, host, &error)
             DispatchQueue.main.async {
                 if let error {
                     self.showText((zh() ? "无法启动网络组件：" : "Could not start the network component: ") + error.localizedDescription)
@@ -415,7 +415,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKScriptMess
             let path = url.standardized.path
             return path == "/ybblab/DD-Remote" || path.hasPrefix("/ybblab/DD-Remote/")
         }
-        return host == "login.tailscale.com" || host.hasSuffix(".tailscale.com")
+        return false
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,

@@ -18,7 +18,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAMS = {
     "controller/core": [("darwin", "arm64", "0"), ("darwin", "amd64", "0"), ("windows", "amd64", "0"), ("linux", "amd64", "0")],
     "controller/core/mobile": [("android", "arm64", "1"), ("android", "amd64", "1"), ("ios", "arm64", "1")],
-    "host/android/tsnet": [("android", "arm64", "1"), ("android", "amd64", "1")],
 }
 
 LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "LICENSE-MIT", "LICENSE-APACHE")

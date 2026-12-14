@@ -10,17 +10,17 @@
 Remote control has an explicit Home switch and displays the live session duration while on:
 
 - Turning it off immediately stops the loopback server, closes the virtual display, stops the shell engine,
-  and shuts down the embedded Tailscale helper so zero listening sockets or remote entry points remain active.
+  and shuts down the embedded EasyTier helper so zero listening sockets or remote entry points remain active.
 - While turned on, it starts the engine through the configured shell path and recovers automatically if the
   engine restarts (backoff 10 s → 20 → 40 → 80 s; Try again skips the wait).
 - With the Home switch left on, remote resumes on its own after an update of the app, whatever the shell path,
   and after a reboot on the Root path only (the other paths need debugging turned on again by hand).
-- The Tailnet server binds to `127.0.0.1:47820`. The Tailscale helper forwards a tailnet connection to it only
-  when Tailscale's WhoIs names the same user as the phone; other people's devices, nodes shared in and tagged
-  nodes are closed and logged as a blocked connection. A separate Local network switch exposes TLS on
-  the selected Wi-Fi's private IPv4 subnet while Remote is on. It defaults off and turns off when the Wi-Fi
-  network is lost.
-- To connect without Tailscale, open Local network on the controller on the same Wi-Fi. It discovers the
+- The HTTP/TLS server binds to `127.0.0.1:47820` for userspace EasyTier forwarding. The `easytier-helper` binary
+  runs completely in userspace (`no_tun = true`, `use_smoltcp = true`, no root or `VpnService` required) and
+  prepends a 48-byte authenticated bridge header (`32B secret + 16B peer virtual IP`) when forwarding EasyTier peers.
+  A separate Local network switch exposes TLS on the selected Wi-Fi's private IPv4 subnet while Remote is on.
+  It defaults off and turns off when the Wi-Fi network is lost.
+- To connect without EasyTier, open Local network on the controller on the same Wi-Fi. It discovers the
   phone over DNS-SD. Open Add device on the phone and display a QR code or pairing code. Scan the QR
   code or enter the six-digit pairing code on the controller. With manual entry, confirm the verification
   code shown on both screens before the controller sends the one-time pairing code. Local WebRTC falls back to the same local TLS connection.
@@ -33,16 +33,12 @@ changes, and finished Chinese, English, emoji and pasted long text are written i
 the phone. The engine switches to this keyboard when a remote session starts and switches back to the
 owner's keyboard when it ends, or as soon as the owner types on the phone's own screen.
 
-### Tailcat (no sign-in)
+### EasyTier cross-network mesh
 
-On Android, open Add device, select No sign-in, and create a one-time Tailcat invitation. The controller can scan
-the QR code or paste the invitation code across networks. Confirm that both devices display the same
-verification code and approve the request on Android. The temporary pairing listener expires after
-three minutes and only accepts pairing requests. Once approved, the controller's node key is added to
-the device's regular allowlist. A public relay forwards encrypted traffic when direct connectivity is
-unavailable, and its throughput may limit video quality.
-
-Sign in to the same Tailscale account on both devices. With remote control on, the Android device
+Both Android Host and Controller bundle `easytier-helper` (`ddremote-easytier` on desktop, `libeasytier.so` on Android).
+Configure the same EasyTier `networkName`, `networkSecret`, and peer servers (defaults to `tcp://183.230.36.171:11010,tcp://et1.fuis.top:11010,tcp://easytier.weiai.org.cn:11010,wss://bja-etpbc.teleseon.cn`),
+or display a `ddremote://easytier?v=1&ip=...&key=...&code=...&net=...&sec=...&peers=...` invite QR/link in Host
+and scan or paste it on the Controller to automatically join the mesh and complete SPKI-pinned pairing.
 appears in My devices automatically. On the first connection, follow the device verification and
 pairing code prompts.
 

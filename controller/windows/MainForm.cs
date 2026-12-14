@@ -50,7 +50,7 @@ sealed class MainForm : Form
 
     public MainForm(string dataDir)
     {
-        coreDir = Path.Combine(dataDir, "tailnet");
+        coreDir = Path.Combine(dataDir, "easytier");
         webViewDir = Path.Combine(dataDir, "webview");
         prefsFile = Path.Combine(dataDir, "window.json");
         prefs = Prefs.Load(prefsFile);
@@ -261,7 +261,7 @@ sealed class MainForm : Form
             if (raw.Contains("/..", StringComparison.Ordinal) || raw.Contains("%2e", StringComparison.OrdinalIgnoreCase)) return false;
             return url.AbsolutePath == "/ybblab/DD-Remote" || url.AbsolutePath.StartsWith("/ybblab/DD-Remote/", StringComparison.Ordinal);
         }
-        return host == "login.tailscale.com" || host.EndsWith(".tailscale.com", StringComparison.Ordinal);
+        return false;
     }
 
     // ---- the pages' messages

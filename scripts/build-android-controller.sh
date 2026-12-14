@@ -10,8 +10,16 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 type=${1:-debug}
-export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
-export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}
+export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+  if [ -d "$ANDROID_HOME/ndk/28.2.13676358" ]; then
+    ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+  else
+    ANDROID_NDK_HOME=$(ls -1d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n1)
+  fi
+  export ANDROID_NDK_HOME
+fi
+[ -f "$root/controller/android/app/src/main/jniLibs/arm64-v8a/libeasytier.so" ] || "$root/scripts/build-easytier.sh" android
 . "$root/scripts/gomobile.sh"
 mkdir -p "$root/build/android-core"
 cp "$root/design/ui.css" "$root/controller/core/shell/"; cp "$root/design/logo-controller.svg" "$root/controller/core/shell/logo.svg"

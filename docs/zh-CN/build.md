@@ -9,8 +9,8 @@
 
 | 目标 | 环境 | 构建命令 |
 | --- | --- | --- |
-| Android 被控端 | JDK 17、Android SDK 35、NDK 28.2.13676358、CMake 3.22.1、Go | `scripts/build-tsnet.sh`，再运行 `host/android/gradlew -p host/android :app:assembleDebug` |
-| Android 控制端 | JDK 17、Android SDK 35、NDK 28.2.13676358、Go | `scripts/build-android-controller.sh debug` |
+| Android 被控端 | JDK 17、Android SDK 35、NDK 28.2+、CMake 3.22+、Rust + Cargo、protoc | `scripts/build-easytier.sh android`，再运行 `host/android/gradlew -p host/android :app:assembleDebug` |
+| Android 控制端 | JDK 17、Android SDK 35、NDK 28.2+、Go、Rust + Cargo | `scripts/build-android-controller.sh debug` |
 | macOS 控制端 | macOS、Xcode 工具、Go | `scripts/build-macos.sh` |
 | iOS 模拟器控制端 | macOS、Xcode、iOS Simulator SDK、Go | `scripts/build-ios.sh simulator` |
 | iOS 真机控制端 | macOS、Xcode、iOS SDK、Go | [真机签名与安装](ios-install.md#用-mac-的-xcode-签名并安装) |

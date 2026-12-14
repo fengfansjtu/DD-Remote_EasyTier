@@ -1,9 +1,9 @@
 <resources>
-    <string name="remote_input_name">DD-Remote keyboard</string>
+    <string name="remote_input_name">DD-Remote keyboard (EasyTier)</string>
     <string name="remote_input_change_keyboard">Return to your keyboard</string>
-    <string name="app_name">DD-Remote</string>
-    <string name="tailnet_sign_out">Sign out of Tailscale</string>
-    <string name="tailnet_sign_out_note">This Android device signs out of Tailscale. To find your other devices again, sign back in with the same account they use.</string>
+    <string name="app_name">DD-Remote (EasyTier)</string>
+    <string name="easytier_reset">Reset EasyTier config</string>
+    <string name="easytier_reset_note">Clears the saved EasyTier network name, secret, and peer nodes on this Android device.</string>
     <string name="cancel">Cancel</string>
     <string name="revoke">Remove every device</string>
     <string name="status_starting">Turning on remote control…</string>
@@ -19,16 +19,16 @@
     <string name="virtual_home_empty">No apps selected yet. Choose allowed apps on the Android device.</string>
     <string name="adb_pairing">Pairing</string>
     <string name="adb_connected">Connected</string>
-    <string name="pairing_tile_label">DD-Remote Pairing</string>
+    <string name="pairing_tile_label">DD-Remote Pairing (ET)</string>
     <string name="pairing_tile_subtitle">Enter 6-digit code</string>
     <string name="pairing_tile_waiting">Waiting for code…</string>
     <string name="pairing_tile_hint">Enter the 6-digit wireless debugging pairing code shown by Android.</string>
     <string name="pairing_tile_submit">Pair</string>
     <string name="shizuku_not_running">Start Shizuku first, then allow DD-Remote.</string>
-    <string name="tailnet_unavailable">Not included in this build of the app.</string>
-    <string name="tailnet_starting">Starting…</string>
-    <string name="tailnet_error">Could not connect: %1$s</string>
-    <string name="tailnet_link_copied">Link copied. Open it on any device to sign in.</string>
+    <string name="easytier_unavailable">EasyTier is not included in this build of the app.</string>
+    <string name="easytier_starting">Connecting to EasyTier…</string>
+    <string name="easytier_error">EasyTier error: %1$s</string>
+    <string name="easytier_config_copied">EasyTier invite link copied.</string>
     <string name="test_title">Virtual screen test</string>
     <string name="test_hint">Type here</string>
     <string name="test_counter">Taps: %1$d</string>
@@ -75,10 +75,6 @@
     <string name="privacy_used_text">For %1$s on DD-Remote\'s virtual screen.</string>
     <string name="privacy_used_text_devices">For %1$s on DD-Remote\'s virtual screen, operated from %2$s.</string>
     <string name="privacy_close_app">Close app</string>
-    <string name="accountless_title">No sign-in</string>
-    <string name="accountless_note">Pair and connect across networks with Tailcat. No account required.</string>
-    <string name="accountless_starting">Connecting to relay…</string>
-    <string name="accountless_unavailable">Tailcat is unavailable. Check the network or try another connection method.</string>
-    <string name="accountless_ready">Ready for cross-network pairing.</string>
-    <string name="accountless_waiting">Ready to start when remote access is on.</string>
+    <string name="easytier_title">EasyTier</string>
+    <string name="easytier_note">Connect across networks via EasyTier userspace mesh without root or VPN permission.</string>
 </resources>

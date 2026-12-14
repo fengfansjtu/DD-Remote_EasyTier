@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.ybblab.ddremote.R
 import com.ybblab.ddremote.RemoteHttpServer
-import com.ybblab.ddremote.tailnet.TailnetState
+import com.ybblab.ddremote.easytier.EasyTierState
 import com.ybblab.ddremote.ui.icons.RemoteIcons
 
 /** The drawing for a controller, from the platform it reported. */
@@ -57,7 +57,7 @@ internal fun deviceKind(platform: String, client: String): String =
 internal fun routeName(route: String): String = when (RemoteHttpServer.Route.of(route)) {
     RemoteHttpServer.Route.LAN -> stringResource(R.string.ui_route_lan)
     RemoteHttpServer.Route.DIRECT -> stringResource(R.string.ui_route_p2p)
-    RemoteHttpServer.Route.TAILSCALE -> stringResource(R.string.ui_route_tailnet)
+    RemoteHttpServer.Route.EASYTIER -> stringResource(R.string.ui_route_easytier)
     null -> stringResource(R.string.ui_route_unknown)
 }
 
@@ -84,8 +84,8 @@ internal fun lastSeen(t: Long): String = when {
     else -> dayName(t)
 }
 
-/** The name controllers see this phone by: its Tailscale name, else the name the owner gave the phone. */
-internal fun phoneName(context: Context, tailnet: TailnetState): String =
-    tailnet.dnsName.substringBefore('.').removePrefix("dd-remote-").ifEmpty {
+/** The name controllers see this phone by: its EasyTier hostname, else the name the owner gave the phone. */
+internal fun phoneName(context: Context, easytier: EasyTierState): String =
+    easytier.hostname.removePrefix("dd-remote-").ifEmpty {
         Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
     }

@@ -35,6 +35,7 @@ func tell(event map[string]any) {
 
 func main() {
 	dir := flag.String("dir", "", "state directory")
+	helper := flag.String("helper", "", "optional path to ddremote-easytier binary")
 	version := flag.String("version", "", "controller application version")
 	licensesDir := flag.String("licenses-dir", "", "directory containing open-source license notices")
 	flag.Parse()
@@ -44,6 +45,7 @@ func main() {
 	}
 	c, err := core.Start(core.Options{
 		Dir:         *dir,
+		HelperPath:  *helper,
 		Version:     *version,
 		LicensesDir: *licensesDir,
 		ProcessName: "ddremote-core",

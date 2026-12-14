@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package core is the one core of every DD-Remote controller: macOS, Windows, Linux, Android and iOS. It joins
-// the owner's tailnet from user space (no Tailscale app, no VPN), finds the DD-Remote phones on it, opens a
-// loopback port for the phone the user picks, and serves the app's own pages (starting, signing in, the phone
-// list) so every platform shows the same ones. The window around it only shows a web view of Core.URL and passes
-// the pages' bridge messages (controller/README.md) to the system.
+// the owner's EasyTier mesh from user space (no root, no VPN), discovers DD-Remote phones on LAN and EasyTier,
+// opens a loopback port for the phone the user picks, and serves the app's own pages so every platform shows the
+// same ones. The window around it only shows a web view of Core.URL and passes the pages' bridge messages
+// (controller/README.md) to the system.
 package core
 
 import (
@@ -34,20 +34,9 @@ import (
 	"runtime"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"tailscale.com/client/local"
-	"tailscale.com/envknob"
-	"tailscale.com/ipn"
-	"tailscale.com/ipn/ipnstate"
-	"tailscale.com/net/netmon"
-	"tailscale.com/net/netns"
-	"tailscale.com/net/tsaddr"
-	"tailscale.com/tailcfg"
-	"tailscale.com/tsnet"
 )
 
 const phonePort = "47820"
@@ -66,8 +55,10 @@ var ErrInUse = errors.New("the state directory is in use by another copy of DD-R
 
 // Options is what the window around the core tells it.
 type Options struct {
-	// Dir keeps the core's state: the sealed Tailscale login, pairing tokens and the phones' pinned keys.
+	// Dir keeps the core's state: the sealed EasyTier configuration, pairing tokens and the phones' pinned keys.
 	Dir string
+	// HelperPath is the optional path to the EasyTier userspace helper binary (e.g. libeasytier.so on Android).
+	HelperPath string
 	// Version is the app's version, shown in its pages.
 	Version string
 	// LicensesDir holds the open-source notices the app ships; the pages list them.
@@ -91,24 +82,30 @@ type Options struct {
 type Core struct {
 	// URL is the address of the app's pages, with this run's key; the window shows it.
 	URL      string
-	server   *tsnet.Server
+	easytier *easyTierNode
+	hub      *hub
+	proxies  *proxySet
 	shutdown func(then func())
 }
 
-// Stop ends the core: the pages, every phone tunnel and the tailnet. It returns within about two seconds.
+// Stop ends the core: the pages, every phone tunnel and the EasyTier helper. It returns within about two seconds.
 func (c *Core) Stop() { c.shutdown(nil) }
 
-// NetworkChanged asks the monitor to recheck the network described by the mobile app. An app resuming on the
-// same path must keep its live streams. The monitor handles resets when it detects an actual route change.
+// NetworkChanged asks the mesh and local discovery to recheck reachability after an OS network transition.
 func (c *Core) NetworkChanged() {
-	if sys := c.server.Sys(); sys != nil {
-		if mon, ok := sys.NetMon.GetOK(); ok {
-			mon.InjectEvent()
-		}
+	if c.easytier != nil {
+		go c.easytier.Refresh(context.Background())
+	}
+	if c.proxies != nil {
+		c.proxies.networkChanged()
+	}
+	if c.hub != nil {
+		c.hub.wakePresence()
+		c.hub.push(map[string]any{"type": "network_changed"})
 	}
 }
 
-// hub is what the pages show: the tailnet state, the phones, and events, pushed to every open page.
+// hub is what the pages show: the EasyTier mesh state, the phones, and events, pushed to every open page.
 type hub struct {
 	mu                 sync.Mutex
 	version            string
@@ -117,7 +114,7 @@ type hub struct {
 	phones             []phone
 	clients            map[chan []byte]struct{}
 	lan                map[string]lanDevice
-	accountless        map[string]phone
+	easytier           *easyTierNode
 	presence           map[string]time.Time
 	presenceChecking   map[string]bool
 	presenceChecked    map[string]bool
@@ -126,17 +123,14 @@ type hub struct {
 	presenceChecks     chan chan struct{}
 	startLAN           sync.Once
 	discoverLAN        func()
-	tailnetChecks      chan chan bool
-	tailnetDone        chan struct{}
 }
 
 func newHub(version string) *hub {
 	return &hub{
-		version: version, state: map[string]string{"state": "starting"}, phones: []phone{},
-		lan: map[string]lanDevice{}, accountless: map[string]phone{}, clients: map[chan []byte]struct{}{},
+		version: version, state: map[string]string{"state": "unconfigured"}, phones: []phone{},
+		lan: map[string]lanDevice{}, clients: map[chan []byte]struct{}{},
 		presence: map[string]time.Time{}, presenceChecking: map[string]bool{}, presenceChecked: map[string]bool{},
-		presenceWake:  make(chan struct{}, 1),
-		tailnetChecks: make(chan chan bool), tailnetDone: make(chan struct{}),
+		presenceWake: make(chan struct{}, 1),
 	}
 }
 
@@ -188,7 +182,7 @@ func (h *hub) snapshotLocked() []byte {
 	for i := range phones {
 		p := &phones[i]
 		listed[p.IP] = true
-		p.Discoverable = p.Route != "accountless" && p.Online
+		p.Discoverable = p.Online
 		p.Online = now.Before(h.presence[p.IP])
 		p.Checking = !p.Online && h.presenceChecking[p.IP]
 	}
@@ -197,7 +191,10 @@ func (h *hub) snapshotLocked() []byte {
 			listed[ip] = true
 			p := phone{IP: ip, Online: now.Before(h.presence[ip])}
 			p.Checking = !p.Online
-			if addr, _ := netip.ParseAddr(ip); lanAddress(addr) {
+			if addr, _ := netip.ParseAddr(ip); h.easytier != nil && h.easytier.OwnsIP(addr) {
+				p.Route = "direct"
+				p.TailnetPeer = true
+			} else if lanAddress(addr) {
 				p.Route = "lan"
 			}
 			phones = append(phones, p)
@@ -205,8 +202,12 @@ func (h *hub) snapshotLocked() []byte {
 	}
 	for ip, until := range h.presence {
 		addr, _ := netip.ParseAddr(ip)
-		if !listed[ip] && now.Before(until) && lanAddress(addr) {
-			phones = append(phones, phone{IP: ip, Route: "lan", Online: true})
+		if !listed[ip] && now.Before(until) {
+			if h.easytier != nil && h.easytier.OwnsIP(addr) {
+				phones = append(phones, phone{IP: ip, Route: "direct", TailnetPeer: true, Online: true})
+			} else if lanAddress(addr) {
+				phones = append(phones, phone{IP: ip, Route: "lan", Online: true})
+			}
 		}
 	}
 	slices.SortFunc(phones, func(a, b phone) int { return strings.Compare(a.IP, b.IP) })
@@ -257,7 +258,7 @@ func Start(opts Options) (*Core, error) {
 	// Ask the system what computer this is now, so the answer is ready when a phone page first wants it.
 	go device.get()
 
-	// Only one core owns this Tailscale state directory at a time.
+	// Only one core owns this state directory at a time.
 	instLock, err := acquireInstanceLockFor(opts.Dir, opts.ProcessName)
 	if err != nil {
 		return nil, err
@@ -267,25 +268,8 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 
-	// A proxy tool that captures traffic with a virtual interface and fake addresses is common; without this,
-	// tsnet binds to the physical interface and cannot reach Tailscale through it.
-	netns.SetEnabled(false)
-	// Tailscale's client uploads its logs to Tailscale's log server unless told not to. DD-Remote promises that
-	// no server sees the owner's data, so the core opts out before tsnet reads the setting.
-	envknob.SetNoLogsNoSupport()
-	// Tailscale may also cache the tailnet's device list on disk in the clear; keep it in memory only (an
-	// existing cache is deleted).
-	envknob.Setenv("TS_USE_CACHED_NETMAP", "false")
-	// What Tailscale keeps on disk besides its state (local socket statistics) stays in this core's directory too,
-	// so signing out removes it, and Android and iOS, which have no home or cache directory for it, have a place.
-	logs := filepath.Join(opts.Dir, "logs")
-	if err := os.MkdirAll(logs, 0o700); err != nil {
-		return fail(err)
-	}
-	os.Setenv("TS_LOGS_DIR", logs)
-
-	// Pairing tokens and the Tailscale state (node and machine keys) are sealed with a key kept in the system's
-	// credential store. Earlier builds kept both in the clear; those files are erased, never read.
+	// Pairing tokens and EasyTier credentials are sealed with a key kept in the system's credential store.
+	// Earlier builds kept tokens/state in the clear; legacy files are removed, never read.
 	keys := opts.Keys
 	if keys == nil {
 		keys = systemKeys{dir: opts.Dir}
@@ -295,27 +279,22 @@ func Start(opts Options) (*Core, error) {
 		return fail(err)
 	}
 	_ = os.Remove(filepath.Join(opts.Dir, "tailscaled.state"))
+	_ = os.Remove(filepath.Join(opts.Dir, "tailnet-state.sealed"))
+	_ = os.Remove(filepath.Join(opts.Dir, "accountless.sealed"))
 	_ = os.Remove(filepath.Join(opts.Dir, "tokens.json"))
-	store, err := openSealedStore(filepath.Join(opts.Dir, "tailnet-state.sealed"), sealKey)
-	if err != nil {
-		clear(sealKey)
-		return fail(err)
-	}
 	tokenBox, err := newSealBox(sealKey, "pairing-tokens")
 	if err != nil {
 		clear(sealKey)
 		return fail(err)
 	}
 	h := newHub(opts.Version)
-	accountless, err := openAccountlessStore(opts.Dir, sealKey, h)
+	hostname := controllerHostname(device.fast())
+	etNode, err := newEasyTierNode(opts.Dir, opts.HelperPath, hostname, sealKey, h)
 	clear(sealKey)
 	if err != nil {
 		return fail(err)
 	}
-
-	hostname := controllerHostname(device.fast())
-	discard := func(string, ...any) {}
-	s := &tsnet.Server{Dir: opts.Dir, Store: store, Hostname: hostname, Logf: discard, UserLogf: discard}
+	h.easytier = etNode
 
 	key := randomHex(32)
 	bootNonce := randomHex(8)
@@ -333,21 +312,12 @@ func Start(opts Options) (*Core, error) {
 	shellHost := ln.Addr().String()
 	shellOrigin := fmt.Sprintf("http://%s", shellHost)
 	tokens := &tokenStore{dir: opts.Dir, box: tokenBox}
-	proxies := &proxySet{dir: opts.Dir, server: s, byIP: map[netip.Addr]*proxy{}, hub: h, shellOrigin: shellOrigin, tokens: tokens, accountless: accountless}
+	proxies := &proxySet{dir: opts.Dir, easytier: etNode, byIP: map[netip.Addr]*proxy{}, hub: h, shellOrigin: shellOrigin, tokens: tokens}
 	h.presenceChecks = make(chan chan struct{})
 	if err := tokens.rekey(proxies.allPins()); err != nil {
 		_ = ln.Close()
 		cancel()
 		return fail(err)
-	}
-	for id, peer := range accountless.peers {
-		if proxies.pinFor(id) != "" {
-			h.accountless[id] = peer.Phone
-		}
-	}
-	var lcRef struct {
-		sync.Mutex
-		lc *local.Client
 	}
 	var shellSrv *http.Server
 	var shutdownOnce sync.Once
@@ -359,15 +329,7 @@ func Start(opts Options) (*Core, error) {
 			}
 			_ = ln.Close()
 			proxies.closeAll()
-			closed := make(chan struct{})
-			go func() {
-				_ = s.Close()
-				close(closed)
-			}()
-			select {
-			case <-closed:
-			case <-time.After(1500 * time.Millisecond):
-			}
+			etNode.Stop()
 			if beforeRelease != nil {
 				beforeRelease()
 			}
@@ -404,64 +366,28 @@ func Start(opts Options) (*Core, error) {
 			}
 		})
 	}
-	lcFn := func() *local.Client { lcRef.Lock(); defer lcRef.Unlock(); return lcRef.lc }
 	updatesDir := opts.UpdatesDir
 	if updatesDir == "" {
 		updatesDir = filepath.Join(opts.Dir, "updates")
 	}
 	shellSrv = &http.Server{
-		Handler:           shellHandler(h, key, shellHost, shellOrigin, proxies, opts.Dir, opts.LicensesDir, device.get, lcFn, restart, newUpdateService(updatesDir, opts.Version)),
+		Handler:           shellHandler(h, key, shellHost, shellOrigin, proxies, etNode, opts.Dir, opts.LicensesDir, device.get, restart, newUpdateService(updatesDir, opts.Version)),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	go shellSrv.Serve(ln)
 	go h.watchPresence(ctx, proxies.presenceTargets, proxies.checkPresence)
+	go etNode.Start()
 
-	go func() {
-		joinTailnet(ctx, s, h, hostname, proxies, func(lc *local.Client) {
-			lcRef.Lock()
-			lcRef.lc = lc
-			lcRef.Unlock()
-		})
-	}()
 	// The non-secret boot nonce makes reloading the fixed shell port after a restart or sign-out a full
 	// document load instead of a same-document fragment change.
-	return &Core{URL: fmt.Sprintf("http://%s/?s=%s#k=%s", shellHost, bootNonce, key), server: s, shutdown: shutdown}, nil
-}
-
-// joinTailnet brings the tailnet up and then watches for phones until ctx ends; the pages see every step.
-func joinTailnet(ctx context.Context, s *tsnet.Server, h *hub, hostname string, proxies *proxySet, gotClient func(*local.Client)) {
-	defer close(h.tailnetDone)
-	failed := func(err error) {
-		if ctx.Err() == nil {
-			h.setTailnet(map[string]string{"state": "error", "message": err.Error()}, []phone{})
-		}
-	}
-	if err := s.Start(); err != nil {
-		failed(err)
-		return
-	}
-	if monitor, ok := s.Sys().NetMon.GetOK(); ok {
-		monitor.RegisterChangeCallback(func(change *netmon.ChangeDelta) {
-			if !change.IsInitialState && (change.DefaultInterfaceChanged || change.InterfaceIPsChanged || change.TimeJumped()) {
-				if proxies.accountless != nil && (change.DefaultInterfaceChanged || change.TimeJumped()) {
-					// Waking from sleep or switching networks can leave a Tailcat tunnel on dead sockets.
-					// The next dial or presence check registers again.
-					proxies.accountless.resetClients(false)
-				}
-				proxies.networkChanged()
-				h.wakePresence()
-				h.push(map[string]any{"type": "network_changed"})
-			}
-		})
-	}
-	lc, err := s.LocalClient()
-	if err != nil {
-		failed(err)
-		return
-	}
-	gotClient(lc)
-	watchTailnet(ctx, lc.Status, h, hostname)
+	return &Core{
+		URL:      fmt.Sprintf("http://%s/?s=%s#k=%s", shellHost, bootNonce, key),
+		easytier: etNode,
+		hub:      h,
+		proxies:  proxies,
+		shutdown: shutdown,
+	}, nil
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) {
@@ -723,7 +649,7 @@ func staticTypes(next http.Handler) http.Handler {
 // (blocking DNS rebinding) and authenticated by the per-launch key, so another program on this computer cannot drive it.
 func mobileLANDiscovery() bool { return runtime.GOOS == "ios" || runtime.GOOS == "android" }
 
-func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet, dir, licensesDir string, device func() Device, lc func() *local.Client, restart func(forget bool), updates *updateService) http.Handler {
+func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet, et *easyTierNode, dir, licensesDir string, device func() Device, restart func(forget bool), updates *updateService) http.Handler {
 	files, _ := fs.Sub(shellFiles, "shell")
 	mux := http.NewServeMux()
 	mux.Handle("/", staticTypes(http.FileServer(http.FS(files))))
@@ -783,9 +709,11 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 				close(presenceDone)
 			}()
 		}
-		sync, stopSync := context.WithTimeout(ctx, tailnetRefreshWait)
-		h.refreshTailnet(sync)
-		stopSync()
+		if et != nil {
+			sync, stopSync := context.WithTimeout(ctx, 2*time.Second)
+			et.Refresh(sync)
+			stopSync()
+		}
 		if presenceDone != nil {
 			<-presenceDone
 		}
@@ -929,58 +857,130 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			http.Error(w, "invalid local invitation", http.StatusBadRequest)
 			return
 		}
-		if channel == "tailscale" && !h.hasPhone(invite.ip) {
-			http.Error(w, "Tailscale device not found", http.StatusNotFound)
+		if channel == "easytier" && et != nil && !et.IsRunning() {
+			http.Error(w, "EasyTier is not connected", http.StatusServiceUnavailable)
 			return
 		}
-		invite.localOnly = body.Channel != ""
+		if channel == "easytier" && !h.hasPhone(invite.ip) && (et == nil || !et.OwnsIP(netip.MustParseAddr(invite.ip))) {
+			http.Error(w, "EasyTier device not found", http.StatusNotFound)
+			return
+		}
 		p, err := proxies.pairInvite(ctx, invite, device())
 		if err != nil {
 			if errors.Is(err, errLANKeyMismatch) {
 				http.Error(w, "verification code differs", http.StatusPreconditionFailed)
 				return
 			}
-			http.Error(w, "unverified local device", http.StatusBadGateway)
+			http.Error(w, "unverified device", http.StatusBadGateway)
 			return
 		}
-		if p.Route == "accountless" {
-			h.rememberAccountless(p)
-		} else if p.Route == "lan" {
+		if p.Route == "lan" {
 			h.rememberLAN(p)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(p)
 	})
-	api("/api/tailcat/invite", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || proxies.accountless == nil {
-			http.Error(w, "not supported", http.StatusMethodNotAllowed)
+	api("/api/easytier/config", func(w http.ResponseWriter, r *http.Request) {
+		if et == nil {
+			http.Error(w, "EasyTier unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		var body struct{ Invitation, ID, Via, Action string }
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
-			http.Error(w, "invalid pairing request", http.StatusBadRequest)
-			return
-		}
-		switch body.Action {
-		case "start":
-			invite, err := parseTailcatInvitation(body.Invitation)
-			if err != nil || (body.Via != "qr" && body.Via != "code") {
-				http.Error(w, "invalid invitation", http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			json.NewEncoder(w).Encode(et.ConfigSummary())
+		case http.MethodPost:
+			var body EasyTierConfig
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+				http.Error(w, "invalid EasyTier configuration", http.StatusBadRequest)
 				return
 			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(proxies.startTailcatPairing(invite, device(), body.Via))
-		case "status":
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(proxies.tailcatPairing.status(body.ID))
-		case "cancel":
-			if body.ID != "" {
-				proxies.tailcatPairing.stop(body.ID)
+			if err := et.Configure(body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
+				return
 			}
-			w.WriteHeader(http.StatusNoContent)
+			json.NewEncoder(w).Encode(et.ConfigSummary())
 		default:
-			http.Error(w, "invalid pairing request", http.StatusBadRequest)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
+	})
+	api("/api/easytier/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "post only", http.StatusMethodNotAllowed)
+			return
+		}
+		if et != nil {
+			_ = et.Disconnect()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	api("/api/easytier/pair", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "post only", http.StatusMethodNotAllowed)
+			return
+		}
+		if et == nil {
+			http.Error(w, "EasyTier unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		var body struct {
+			Invitation string `json:"invitation"`
+			IP         string `json:"ip"`
+			Code       string `json:"code"`
+			Pin        string `json:"pin"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "invalid EasyTier invitation", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 28*time.Second)
+		defer cancel()
+		var invite lanInvite
+		if strings.TrimSpace(body.Invitation) != "" {
+			etInvite, err := parseEasyTierInvite(body.Invitation)
+			if err != nil {
+				http.Error(w, "invalid EasyTier invitation", http.StatusBadRequest)
+				return
+			}
+			if err := et.Configure(etInvite.config); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			et.RememberPeerIP(etInvite.ip)
+			waitCtx, waitCancel := context.WithTimeout(ctx, 20*time.Second)
+			err = et.WaitReady(waitCtx, etInvite.ip)
+			waitCancel()
+			if err != nil {
+				http.Error(w, "EasyTier network did not become ready", http.StatusBadGateway)
+				return
+			}
+			invite = etInvite.lanInvite
+		} else {
+			addr, parseErr := netip.ParseAddr(strings.TrimSpace(body.IP))
+			if parseErr != nil || !pairingEndpoint(addr, "easytier") || !validPairingCode(body.Code) ||
+				!isValidSha256Hex(body.Pin) || body.Pin != strings.ToLower(body.Pin) {
+				http.Error(w, "invalid EasyTier pairing codes", http.StatusBadRequest)
+				return
+			}
+			if !et.IsRunning() {
+				http.Error(w, "EasyTier is not connected", http.StatusServiceUnavailable)
+				return
+			}
+			et.RememberPeerIP(addr.String())
+			invite = lanInvite{ip: addr.String(), pin: body.Pin, code: body.Code, manual: true, channel: "easytier"}
+		}
+		p, err := proxies.pairInvite(ctx, invite, device())
+		if err != nil {
+			if errors.Is(err, errLANKeyMismatch) {
+				http.Error(w, "verification code differs", http.StatusPreconditionFailed)
+				return
+			}
+			http.Error(w, "EasyTier pairing failed", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(p)
 	})
 	api("/api/connect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -1154,14 +1154,12 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			http.Error(w, "post only", http.StatusMethodNotAllowed)
 			return
 		}
-		if c := lc(); c != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			c.Logout(ctx)
-			cancel()
+		if et != nil {
+			_ = et.Disconnect()
 		}
 		w.WriteHeader(http.StatusNoContent)
-		// The core stops and forgets this controller's tailnet identity, saved tokens and pinned keys; the window
-		// starts a new core for a new login.
+		// The core stops and forgets EasyTier configuration, saved tokens and pinned keys; the window
+		// starts a fresh core.
 		go func() {
 			time.Sleep(300 * time.Millisecond)
 			if restart != nil {
@@ -1190,187 +1188,8 @@ type phone struct {
 	Discoverable bool   `json:"discoverable,omitempty"`
 	TailnetPeer  bool   `json:"tailnetPeer,omitempty"`
 	Route        string `json:"route,omitempty"`
-	TailcatPath  string `json:"tailcatPath,omitempty"`
 	DisplayName  string `json:"displayName,omitempty"`
 	Model        string `json:"model,omitempty"`
-}
-
-func tailnetRoute(peer *ipnstate.PeerStatus) string {
-	if !peer.Active {
-		return ""
-	}
-	switch {
-	case peer.CurAddr != "":
-		return "direct"
-	case peer.PeerRelay != "":
-		return "peerRelay"
-	case peer.Relay != "":
-		return "derp"
-	default:
-		return ""
-	}
-}
-
-func phoneAddress(addresses []netip.Addr) netip.Addr {
-	var ipv6 netip.Addr
-	for _, addr := range addresses {
-		if !tsaddr.IsTailscaleIP(addr) {
-			continue
-		}
-		if addr.Is4() {
-			// Keep the same per-phone proxy origin and pairing for existing dual-stack phones.
-			return addr
-		}
-		if !ipv6.IsValid() {
-			ipv6 = addr
-		}
-	}
-	return ipv6
-}
-
-func tailnetState(status *ipnstate.Status, hostname string) map[string]string {
-	switch status.BackendState {
-	case ipn.NeedsLogin.String():
-		if strings.HasPrefix(status.AuthURL, "https://") {
-			return map[string]string{"state": "needs_login", "url": status.AuthURL}
-		}
-	case ipn.NeedsMachineAuth.String():
-		return map[string]string{"state": "needs_approval"}
-	case ipn.Running.String():
-		if len(status.TailscaleIPs) > 0 {
-			if status.Self != nil && status.Self.DNSName != "" {
-				hostname = strings.TrimSuffix(status.Self.DNSName, ".")
-			}
-			out := map[string]string{"state": "running", "self": hostname}
-			if status.Self != nil {
-				if status.Self.Online {
-					out["online"] = "true"
-				} else {
-					out["online"] = "false"
-				}
-				if profile, ok := status.User[status.Self.UserID]; ok {
-					account := strings.TrimSpace(profile.LoginName)
-					if account == "" {
-						account = strings.TrimSpace(profile.DisplayName)
-					}
-					if account != "" {
-						out["account"] = account
-					}
-				}
-				if status.Self.Tags != nil && status.Self.Tags.Len() > 0 {
-					out["selfTagged"] = "true"
-				}
-			}
-			if status.CurrentTailnet != nil {
-				tailnet := strings.TrimSpace(status.CurrentTailnet.MagicDNSSuffix)
-				if tailnet == "" {
-					tailnet = strings.TrimSpace(status.CurrentTailnet.Name)
-				}
-				if tailnet != "" {
-					out["tailnet"] = tailnet
-				}
-			}
-			return out
-		}
-	case ipn.Stopped.String():
-		return map[string]string{"state": "error"}
-	}
-	return map[string]string{"state": "starting"}
-}
-
-// tailnetRefreshWait bounds how long a manual refresh waits for Tailscale before answering with the last list.
-const tailnetRefreshWait = 8 * time.Second
-
-// A manual refresh wakes the poller and waits for a usable status, including after an iOS foreground resume.
-func (h *hub) refreshTailnet(ctx context.Context) {
-	result := make(chan bool, 1)
-	for ctx.Err() == nil {
-		select {
-		case h.tailnetChecks <- result:
-		case <-h.tailnetDone:
-			return
-		case <-ctx.Done():
-			return
-		}
-		select {
-		case ready := <-result:
-			if ready {
-				return
-			}
-		case <-h.tailnetDone:
-			return
-		case <-ctx.Done():
-			return
-		}
-		sleepCtx(ctx, time.Second)
-	}
-}
-
-// Read and publish the current backend state and peers together.
-func watchTailnet(ctx context.Context, readStatus func(context.Context) (*ipnstate.Status, error), h *hub, hostname string) {
-	state := map[string]string{"state": "starting"}
-	list := []phone{}
-	var check chan bool
-	for ctx.Err() == nil {
-		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		status, err := readStatus(probe)
-		cancel()
-		next := []phone{}
-		ready := false
-		if err == nil {
-			state = tailnetState(status, hostname)
-			phase := state["state"]
-			// Tailscale may still report Running with its previous peer map while its map stream reconnects.
-			ready = phase != "starting" && (phase != "running" || status.Self != nil && status.Self.Online)
-			if phase == "running" && status.Self != nil && status.Self.UserID != 0 {
-				selfTagged := status.Self.Tags != nil && status.Self.Tags.Len() > 0
-				filtered := 0
-				for _, p := range status.Peer {
-					if !strings.HasPrefix(strings.ToLower(p.HostName), "dd-remote-") || isController(p.HostName) {
-						continue
-					}
-					// The Android transport accepts personal devices owned by the same user.
-					if selfTagged || p.UserID != status.Self.UserID || p.ShareeNode || p.AltSharerUserID != 0 ||
-						(p.Tags != nil && p.Tags.Len() != 0) {
-						filtered++
-						continue
-					}
-					ip := phoneAddress(p.TailscaleIPs)
-					if ip.IsValid() {
-						next = append(next, phone{
-							Name:        p.HostName,
-							IP:          ip.String(),
-							Online:      p.Online,
-							TailnetPeer: true,
-							Route:       tailnetRoute(p),
-						})
-					}
-				}
-				if filtered > 0 {
-					state["filteredPeers"] = strconv.Itoa(filtered)
-				}
-				sort.Slice(next, func(i, j int) bool { return next[i].Name < next[j].Name })
-			}
-		} else {
-			next = slices.Clone(list)
-			for i := range next {
-				next[i].Route = ""
-			}
-		}
-		list = next
-		h.setTailnet(state, list)
-		if check != nil {
-			check <- ready
-			check = nil
-		}
-		timer := time.NewTimer(3 * time.Second)
-		select {
-		case check = <-h.tailnetChecks:
-		case <-timer.C:
-		case <-ctx.Done():
-		}
-		timer.Stop()
-	}
 }
 
 // ---- loopback proxy to one phone
@@ -1449,100 +1268,19 @@ func (p *proxy) consumeAuthCode(got string) bool {
 	return true
 }
 
-// Tailscale can discover a direct path while the page is already loading over DERP.
-// Coalesce the page launch and control-socket retries for the same phone.
-func (p *proxy) probePath(ps *proxySet, networkChanged bool) {
-	now := time.Now()
-	p.mu.Lock()
-	ip, _ := netip.ParseAddr(p.target.Hostname())
-	tailcat := ps.accountless != nil && accountlessPrefix.Contains(ip)
-	tailnet := ps.server != nil && tsaddr.IsTailscaleIP(ip)
-	if (!tailcat && !tailnet) || p.probeRunning ||
-		((networkChanged || tailcat) && p.active == 0) ||
-		(!networkChanged && now.Before(p.nextProbe)) {
-		p.mu.Unlock()
-		return
-	}
-	p.probeRunning = true
-	p.nextProbe = now.Add(12 * time.Second)
-	p.mu.Unlock()
-
-	go func() {
-		defer func() {
-			p.mu.Lock()
-			p.probeRunning = false
-			p.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
-		defer cancel()
-		if tailcat {
-			ps.accountless.probePath(ctx, ip.String())
-			return
-		}
-		client, err := ps.server.LocalClient()
-		if err != nil {
-			return
-		}
-		probeDirectPath(ctx, time.Second, func(ctx context.Context) (*ipnstate.PingResult, error) {
-			return client.Ping(ctx, ip, tailcfg.PingDisco)
-		})
-	}()
-}
-
-// Recheck relayed sessions even when the WebSocket survives the other device switching networks.
-func (p *proxy) watchPath(ctx context.Context, ps *proxySet) {
-	tick := time.NewTicker(15 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			p.probePath(ps, false)
-		}
-	}
-}
-
-func probeDirectPath(ctx context.Context, interval time.Duration, ping func(context.Context) (*ipnstate.PingResult, error)) string {
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	path := ""
-	for ctx.Err() == nil {
-		probe, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-		result, err := ping(probe)
-		cancel()
-		if err == nil && result != nil && result.Err == "" {
-			if result.Endpoint != "" {
-				return "direct"
-			}
-			if result.DERPRegionID != 0 {
-				path = "derp"
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return path
-		case <-tick.C:
-		}
-	}
-	return path
-}
-
 type proxySet struct {
-	mu             sync.Mutex
-	dir            string
-	server         *tsnet.Server
-	dialFn         func(ctx context.Context, network, addr string) (net.Conn, error)
-	byIP           map[netip.Addr]*proxy
-	hub            *hub
-	tokens         *tokenStore
-	shellOrigin    string
-	accountless    *accountlessStore
-	tailcatPairing tailcatPairing
-	closed         bool
-	pins           map[string]string // Immutable between writes, accessed under mu.
-	ports          map[string]int    // Retains each page's browser storage, accessed under mu.
-	selected       netip.Addr        // The last tunnel opened by the controller window.
+	mu          sync.Mutex
+	dir         string
+	easytier    *easyTierNode
+	dialFn      func(ctx context.Context, network, addr string) (net.Conn, error)
+	byIP        map[netip.Addr]*proxy
+	hub         *hub
+	tokens      *tokenStore
+	shellOrigin string
+	closed      bool
+	pins        map[string]string // Immutable between writes, accessed under mu.
+	ports       map[string]int    // Retains each page's browser storage, accessed under mu.
+	selected    netip.Addr        // The last tunnel opened by the controller window.
 }
 
 func (ps *proxySet) dial(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -1550,17 +1288,22 @@ func (ps *proxySet) dial(ctx context.Context, network, addr string) (net.Conn, e
 		return ps.dialFn(ctx, network, addr)
 	}
 	if endpoint, err := netip.ParseAddrPort(addr); err == nil {
-		if lanAddress(endpoint.Addr()) {
-			return dialLan(ctx, network, addr)
+		// Check EasyTier ownership before LAN RFC1918 check to avoid 10.x.x.x collisions.
+		if ps.easytier != nil && ps.easytier.OwnsIP(endpoint.Addr()) {
+			return ps.easytier.DialContext(ctx, network, addr)
 		}
-		if accountlessPrefix.Contains(endpoint.Addr()) {
-			if ps.accountless == nil || network != "tcp" || strconv.Itoa(int(endpoint.Port())) != phonePort {
-				return nil, errors.New("invalid accountless endpoint")
+		if lanAddress(endpoint.Addr()) {
+			conn, err := dialLan(ctx, network, addr)
+			if err == nil || ps.easytier == nil || !ps.easytier.IsRunning() {
+				return conn, err
 			}
-			return ps.accountless.dial(ctx, endpoint.Addr().String(), endpoint.Port())
+			return ps.easytier.DialContext(ctx, network, addr)
 		}
 	}
-	return ps.server.Dial(ctx, network, addr)
+	if ps.easytier != nil {
+		return ps.easytier.DialContext(ctx, network, addr)
+	}
+	return nil, errors.New("no route to phone")
 }
 
 func proxyCookieName(port int) string {
@@ -1692,11 +1435,7 @@ func rewriteFrameAncestors(csp, shellOrigin string) string {
 }
 
 func (ps *proxySet) networkChanged() {
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
-	for _, p := range ps.byIP {
-		p.probePath(ps, true)
-	}
+	// EasyTier handles peer path re-probing natively on refresh.
 }
 
 func (p *proxy) close() {
@@ -1707,10 +1446,6 @@ func (p *proxy) close() {
 }
 
 func (ps *proxySet) closeAll() {
-	ps.tailcatPairing.stop("")
-	if ps.accountless != nil {
-		defer ps.accountless.resetClients(true)
-	}
 	ps.mu.Lock()
 	ps.closed = true
 	list := ps.byIP
@@ -1810,7 +1545,7 @@ func (ps *proxySet) listen(ip string) (net.Listener, error) {
 }
 
 func phoneEndpoint(addr netip.Addr) bool {
-	return tsaddr.IsTailscaleIP(addr) || lanAddress(addr) || accountlessPrefix.Contains(addr)
+	return addr.Is4() && addr.Zone() == "" && (lanAddress(addr) || isCGNAT(addr) || addr.IsLinkLocalUnicast())
 }
 
 func phoneTarget(ip string) (netip.Addr, *url.URL, error) {
@@ -1835,7 +1570,6 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 	}
 	if p, ok := ps.byIP[addr]; ok {
 		ps.selectProxy(addr, p)
-		p.probePath(ps, false)
 		return p.port, p.issueAuthCode(), nil
 	}
 	ln, err := ps.listen(ip)
@@ -1848,12 +1582,7 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 	transport := &http.Transport{
 		DialTLSContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, _, _ := net.SplitHostPort(address)
-			endpoint, _ := netip.ParseAddr(host)
-			timeout := 8 * time.Second
-			if accountlessPrefix.Contains(endpoint) {
-				// Leave time for Tailcat's relay handshake and then TLS to the phone.
-				timeout = 12 * time.Second
-			}
+			timeout := 10 * time.Second
 			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			rawConn, err := ps.dial(ctx, network, address)
@@ -1922,7 +1651,6 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 	p.port, p.secret, p.transport = port, secret, transport
 	ps.byIP[addr] = p
 	ps.selectProxy(addr, p)
-	p.probePath(ps, false)
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ps.mu.Lock()
 		if ps.byIP[addr] != p {
@@ -1949,10 +1677,6 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 				p.active--
 				p.mu.Unlock()
 			}()
-			if ps.server != nil || ps.accountless != nil {
-				p.probePath(ps, false)
-				go p.watchPath(r.Context(), ps)
-			}
 		}
 		rp.ServeHTTP(w, r)
 	})
@@ -2066,18 +1790,6 @@ func (ps *proxySet) resetPin(ip, newPin string, forget bool) error {
 	}
 	for _, p := range closing {
 		p.close()
-	}
-	if forget && ps.accountless != nil {
-		for _, removed := range affected {
-			if accountlessPrefix.Contains(removed) {
-				if err := ps.accountless.put(removed.String(), accountlessPeer{}); err != nil {
-					return err
-				}
-				if ps.hub != nil {
-					ps.hub.rememberAccountless(phone{IP: removed.String()})
-				}
-			}
-		}
 	}
 	if ps.hub != nil {
 		for _, addr := range affected {

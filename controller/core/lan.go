@@ -23,12 +23,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tailscale/tailcat"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
-	"tailscale.com/net/netmon"
-	"tailscale.com/net/tsaddr"
-	"tailscale.com/types/key"
 )
 
 const lanService = "_ddremote._tcp.local."
@@ -41,20 +37,112 @@ type lanNetwork struct {
 	prefix netip.Prefix
 }
 
+type androidIfaceEntry struct {
+	Name  string   `json:"name"`
+	Index int      `json:"index"`
+	MTU   int      `json:"mtu"`
+	Up    bool     `json:"up"`
+	Loop  bool     `json:"loopback"`
+	Addrs []string `json:"addrs"`
+}
+
+var (
+	androidIfMu   sync.RWMutex
+	androidIfList []lanNetwork
+	androidIfLast string
+)
+
+// SetAndroidInterfaces updates the cached local interfaces provided by the Android app host.
+func SetAndroidInterfaces(interfacesJSON string) bool {
+	var entries []androidIfaceEntry
+	if json.Unmarshal([]byte(interfacesJSON), &entries) != nil {
+		return false
+	}
+	var list []lanNetwork
+	for _, e := range entries {
+		flags := net.Flags(0)
+		if e.Up {
+			flags |= net.FlagUp | net.FlagRunning
+		}
+		if e.Loop {
+			flags |= net.FlagLoopback
+		} else {
+			flags |= net.FlagBroadcast | net.FlagMulticast
+		}
+		iface := &net.Interface{Index: e.Index, MTU: e.MTU, Name: e.Name, Flags: flags}
+		for _, raw := range e.Addrs {
+			p, err := netip.ParsePrefix(strings.TrimSpace(raw))
+			if err != nil {
+				continue
+			}
+			addr := p.Addr().Unmap()
+			if len(list) < 12 && flags&net.FlagUp != 0 && flags&(net.FlagLoopback|net.FlagPointToPoint) == 0 &&
+				lanAddress(addr) && p.Bits() >= 1 && p.Bits() <= 30 {
+				list = append(list, lanNetwork{iface: iface, prefix: netip.PrefixFrom(addr, p.Bits())})
+			}
+		}
+	}
+	androidIfMu.Lock()
+	defer androidIfMu.Unlock()
+	changed := interfacesJSON != androidIfLast
+	androidIfLast, androidIfList = interfacesJSON, list
+	return changed
+}
+
+func isCGNAT(addr netip.Addr) bool {
+	if !addr.Is4() {
+		return false
+	}
+	b := addr.As4()
+	return b[0] == 100 && b[1] >= 64 && b[1] <= 127
+}
+
 func lanAddress(addr netip.Addr) bool {
 	return addr.Is4() && addr.IsPrivate() && addr.Zone() == ""
 }
 
 func lanNetworks() []lanNetwork {
+	androidIfMu.RLock()
+	hasOverride := androidIfLast != ""
+	override := slices.Clone(androidIfList)
+	androidIfMu.RUnlock()
+	if hasOverride {
+		return override
+	}
 	var networks []lanNetwork
-	netmon.ForeachInterfaceAddress(func(iface netmon.Interface, prefix netip.Prefix) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return networks
+	}
+	for i := range ifaces {
+		iface := &ifaces[i]
 		flags := iface.Flags
-		if len(networks) < 12 && flags&net.FlagUp != 0 && flags&net.FlagMulticast != 0 &&
-			flags&(net.FlagLoopback|net.FlagPointToPoint) == 0 && lanAddress(prefix.Addr()) &&
-			prefix.Bits() >= 1 && prefix.Bits() <= 30 {
-			networks = append(networks, lanNetwork{iface.Interface, prefix})
+		if flags&net.FlagUp == 0 || flags&net.FlagMulticast == 0 || flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+			continue
 		}
-	})
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			addr, ok := netip.AddrFromSlice(ipNet.IP)
+			if !ok {
+				continue
+			}
+			addr = addr.Unmap()
+			ones, bits := ipNet.Mask.Size()
+			if bits != 32 || ones < 1 || ones > 30 || !lanAddress(addr) {
+				continue
+			}
+			if len(networks) < 12 {
+				networks = append(networks, lanNetwork{iface: iface, prefix: netip.PrefixFrom(addr, ones)})
+			}
+		}
+	}
 	return networks
 }
 
@@ -186,7 +274,12 @@ func discoverLan(ctx context.Context, h *hub) {
 type lanInvite struct {
 	ip, pin, code string
 	manual        bool
-	localOnly     bool
+	channel       string
+}
+
+type easyTierInvite struct {
+	lanInvite
+	config EasyTierConfig
 }
 
 func parseLANInvite(payload string) (lanInvite, error) {
@@ -194,6 +287,13 @@ func parseLANInvite(payload string) (lanInvite, error) {
 }
 
 func parseDeviceInvite(payload, channel string) (lanInvite, error) {
+	if channel == "easytier" {
+		et, err := parseEasyTierInvite(payload)
+		if err != nil {
+			return lanInvite{}, err
+		}
+		return et.lanInvite, nil
+	}
 	if len(payload) > 256 {
 		return lanInvite{}, errors.New("invalid local pairing invitation")
 	}
@@ -211,11 +311,52 @@ func parseDeviceInvite(payload, channel string) (lanInvite, error) {
 	if err != nil || !pairingEndpoint(addr, channel) || !isValidSha256Hex(pin) || pin != strings.ToLower(pin) || !validPairingCode(code) {
 		return lanInvite{}, errors.New("invalid local pairing invitation")
 	}
-	return lanInvite{ip: addr.String(), pin: pin, code: code}, nil
+	return lanInvite{ip: addr.String(), pin: pin, code: code, channel: channel}, nil
+}
+
+func parseEasyTierInvite(payload string) (easyTierInvite, error) {
+	if len(payload) > 2048 {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	u, err := url.Parse(strings.TrimSpace(payload))
+	if err != nil || u.Scheme != "ddremote" || u.Host != "easytier" || u.User != nil || u.Path != "" || u.Fragment != "" {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || query.Get("v") != "1" {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(query.Get("ip")))
+	pin, code := strings.TrimSpace(query.Get("key")), strings.TrimSpace(query.Get("code"))
+	netName, netSecret := strings.TrimSpace(query.Get("net")), strings.TrimSpace(query.Get("sec"))
+	if err != nil || !pairingEndpoint(addr, "easytier") || !isValidSha256Hex(pin) || pin != strings.ToLower(pin) ||
+		!validPairingCode(code) || netName == "" || netSecret == "" {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	var peers []string
+	if rawPeers := strings.TrimSpace(query.Get("peers")); rawPeers != "" {
+		peers = append(peers, rawPeers)
+	}
+	cfg := normalizeEasyTierConfig(EasyTierConfig{
+		NetworkName:   netName,
+		NetworkSecret: netSecret,
+		Peers:         peers,
+	})
+	return easyTierInvite{
+		lanInvite: lanInvite{ip: addr.String(), pin: pin, code: code, channel: "easytier"},
+		config:    cfg,
+	}, nil
 }
 
 func pairingEndpoint(addr netip.Addr, channel string) bool {
-	return (channel == "tailscale" && tsaddr.IsTailscaleIP(addr)) || (channel == "lan" && lanAddress(addr))
+	switch channel {
+	case "easytier":
+		return phoneEndpoint(addr)
+	case "lan":
+		return lanAddress(addr)
+	default:
+		return false
+	}
 }
 
 func validPairingCode(code string) bool {
@@ -224,14 +365,8 @@ func validPairingCode(code string) bool {
 
 var errLANKeyMismatch = errors.New("local device verification code differs")
 
-// Pair only after the Wi-Fi peer proves possession of the owner's verified key.
+// Pair only after the peer proves possession of the owner's verified key.
 func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Device) (phone, error) {
-	var private key.NodePrivate
-	var controllerKey string
-	if ps.accountless != nil && !invite.localOnly {
-		private = key.NewNode()
-		controllerKey = private.Public().String()
-	}
 	_, target, err := phoneTarget(invite.ip)
 	if err != nil {
 		return phone{}, err
@@ -243,7 +378,6 @@ func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Dev
 	}
 	body, err := json.Marshal(map[string]any{
 		"code": invite.code, "via": via, "expectedKey": invite.pin, "device": device,
-		"accountlessKey": controllerKey,
 	})
 	if err != nil {
 		return phone{}, err
@@ -282,26 +416,30 @@ func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Dev
 	if res.StatusCode != http.StatusOK {
 		return phone{}, errors.New("local pairing was refused")
 	}
-	var paired struct{ Token, PhoneName, PhoneModel, AccountlessConnection string }
+	var paired struct{ Token, PhoneName, PhoneModel string }
 	if json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&paired) != nil ||
 		len(paired.Token) < 32 || len(paired.Token) > 128 {
 		return phone{}, errors.New("invalid local pairing response")
 	}
-	p := phone{Name: "DD-Remote", IP: invite.ip, Online: true, Route: "lan",
-		DisplayName: strings.TrimSpace(paired.PhoneName), Model: strings.TrimSpace(paired.PhoneModel)}
-	if addr, err := netip.ParseAddr(invite.ip); err == nil && tsaddr.IsTailscaleIP(addr) {
-		p.Route = ""
+	route := "lan"
+	isEasyTier := invite.channel == "easytier"
+	if addr, err := netip.ParseAddr(invite.ip); err == nil && ps.easytier != nil && ps.easytier.OwnsIP(addr) {
+		isEasyTier = true
 	}
-	// The host includes cross-network access only when its owner enabled it and it was ready at pairing time.
-	if controllerKey != "" && paired.AccountlessConnection != "" {
-		address := tailcat.Addr(paired.AccountlessConnection)
-		info, err := tailcat.ParseAddr(address)
-		if err == nil && len(info.Region) > 0 && !info.PresharedKey.IsZero() {
-			p.IP, p.Route = accountlessID(invite.pin).String(), "accountless"
-			if err := ps.accountless.put(p.IP, accountlessPeer{Phone: p, Addr: address, Key: private}); err != nil {
-				return phone{}, err
-			}
+	if isEasyTier {
+		route = "direct"
+		if ps.easytier != nil {
+			ps.easytier.RememberPeerIP(invite.ip)
 		}
+	}
+	p := phone{
+		Name:        "DD-Remote",
+		IP:          invite.ip,
+		Online:      true,
+		TailnetPeer: isEasyTier,
+		Route:       route,
+		DisplayName: strings.TrimSpace(paired.PhoneName),
+		Model:       strings.TrimSpace(paired.PhoneModel),
 	}
 	if ps.pinFor(invite.ip) != invite.pin {
 		if err := ps.resetPin(invite.ip, invite.pin, false); err != nil {
@@ -310,12 +448,6 @@ func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Dev
 	}
 	if err := ps.writeToken(invite.ip, invite.pin, paired.Token); err != nil {
 		return phone{}, err
-	}
-	if p.Route == "accountless" {
-		if err := ps.resetPin(p.IP, invite.pin, false); err != nil {
-			return phone{}, err
-		}
-		ps.hub.rememberLAN(phone{Name: p.Name, IP: invite.ip, Online: true, Route: "lan", DisplayName: p.DisplayName, Model: p.Model})
 	}
 	return p, nil
 }
@@ -333,8 +465,8 @@ func (h *hub) hasDiscoveredLAN(ip string) bool {
 }
 
 func (h *hub) hasPairingDevice(addr netip.Addr, channel string) bool {
-	if channel == "tailscale" {
-		return h.hasPhone(addr.String())
+	if channel == "easytier" {
+		return h.hasPhone(addr.String()) || (h.easytier != nil && h.easytier.IsRunning() && h.easytier.OwnsIP(addr))
 	}
 	return onLAN(addr) && h.hasDiscoveredLAN(addr.String())
 }
@@ -377,9 +509,6 @@ func (h *hub) expireLANLocked(now time.Time) bool {
 // Discovery records supply candidate routes. The shell snapshot applies confirmed presence separately.
 func (h *hub) phonesLocked() []phone {
 	result := slices.Clone(h.phones)
-	for _, p := range h.accountless {
-		result = append(result, p)
-	}
 	now := time.Now()
 	for _, entry := range h.lan {
 		if now.Before(entry.expires) {
@@ -392,12 +521,12 @@ func (h *hub) phonesLocked() []phone {
 
 func (ps *proxySet) adoptKnownLANKey(ip, key string) bool {
 	addr, err := netip.ParseAddr(ip)
-	if err != nil || !lanAddress(addr) {
+	if err != nil || !lanAddress(addr) || (ps.easytier != nil && ps.easytier.OwnsIP(addr)) {
 		return false
 	}
 	for _, entry := range ps.allPins() {
 		old, err := netip.ParseAddr(entry.IP)
-		if err == nil && lanAddress(old) && entry.Pin == key {
+		if err == nil && lanAddress(old) && (ps.easytier == nil || !ps.easytier.OwnsIP(old)) && entry.Pin == key {
 			return ps.resetPin(ip, key, false) == nil
 		}
 	}

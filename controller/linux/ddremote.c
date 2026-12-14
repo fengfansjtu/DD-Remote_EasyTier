@@ -386,8 +386,7 @@ static gboolean allowed_external(const char *uri) {
   gboolean has_traversal = strstr(lower_uri, "/..") != NULL || strstr(lower_uri, "%2e") != NULL;
   gboolean ok = g_strcmp0(host, "dd-remote.ybblab.com") == 0 ||
                 (g_strcmp0(host, "github.com") == 0 && !has_traversal &&
-                 (g_strcmp0(path, "/ybblab/DD-Remote") == 0 || g_str_has_prefix(path, "/ybblab/DD-Remote/"))) ||
-                g_strcmp0(host, "login.tailscale.com") == 0 || g_str_has_suffix(host, ".tailscale.com");
+                 (g_strcmp0(path, "/ybblab/DD-Remote") == 0 || g_str_has_prefix(path, "/ybblab/DD-Remote/")));
   g_free(lower_uri);
   g_free(host);
   g_uri_unref(u);
@@ -613,7 +612,7 @@ int main(int argc, char **argv) {
   char *exe = g_file_read_link("/proc/self/exe", NULL);
   A.exe_dir = exe ? g_path_get_dirname(exe) : g_strdup(".");
   g_free(exe);
-  A.state_dir = g_build_filename(g_get_user_data_dir(), "DDRemote", "tailnet", NULL);
+  A.state_dir = g_build_filename(g_get_user_data_dir(), "DDRemote", "easytier", NULL);
   A.prefs_file = g_build_filename(g_get_user_config_dir(), "DDRemote", "window.ini", NULL);
   char *lang = pref_get("language");
   A.s = strings_for(lang);

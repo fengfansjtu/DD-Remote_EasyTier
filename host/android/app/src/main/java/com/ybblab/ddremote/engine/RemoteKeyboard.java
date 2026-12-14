@@ -30,7 +30,7 @@ final class RemoteKeyboard {
     private String previous;
 
     RemoteKeyboard(String packageName, File saved) {
-        component = new ComponentName(packageName, packageName + ".RemoteInputMethod");
+        component = new ComponentName(packageName, "com.ybblab.ddremote.RemoteInputMethod");
         id = component.flattenToShortString();
         this.saved = saved;
     }

@@ -24,6 +24,7 @@ cp -R "$root/controller/macos/en.lproj" "$root/controller/macos/zh-Hans.lproj" "
 # Licences for what the app ships.
 mkdir -p "$app/Contents/Resources/licenses"
 cp "$root/LICENSE" "$root/NOTICE" "$root/controller/core/THIRD_PARTY_LICENSES.txt" "$app/Contents/Resources/licenses/"
+cp "$root/easytier-helper/THIRD_PARTY_LICENSES.txt" "$app/Contents/Resources/licenses/easytier-THIRD_PARTY_LICENSES.txt"
 minimum=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
 for arch in arm64 x86_64; do
   xcrun --sdk macosx swiftc -target "$arch-apple-macos$minimum" -swift-version 5 -O \
@@ -37,6 +38,9 @@ cp "$root/design/ui.css" "$root/controller/core/shell/"; cp "$root/design/logo-c
   CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$tmp/arm64" ./cmd/ddremote-core &&
   CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$tmp/amd64" ./cmd/ddremote-core)
 lipo -create "$tmp/arm64" "$tmp/amd64" -output "$app/Contents/MacOS/ddremote-core"
+if [ -f "$root/build/easytier/ddremote-easytier" ]; then
+  cp "$root/build/easytier/ddremote-easytier" "$app/Contents/MacOS/ddremote-easytier"
+fi
 identity=${DDREMOTE_MACOS_IDENTITY:--}
 case "$identity" in
   -)

@@ -8,14 +8,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"net"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"sync"
 	"time"
-
-	"tailscale.com/net/tsaddr"
 )
 
 const presenceLease = 15 * time.Second
@@ -156,11 +152,6 @@ func (h *hub) watchPresence(ctx context.Context, targets func() []string, check 
 }
 
 func presenceTimeout(ip string) time.Duration {
-	addr, _ := netip.ParseAddr(ip)
-	if accountlessPrefix.Contains(addr) {
-		// The first attempt includes relay registration, a WireGuard handshake, and HTTPS.
-		return 9 * time.Second
-	}
 	return 6 * time.Second
 }
 
@@ -185,7 +176,7 @@ func (ps *proxySet) presenceTargets() []string {
 	ps.mu.Unlock()
 	ps.hub.mu.Lock()
 	phones := ps.hub.phonesLocked()
-	tailnet := ps.hub.state["state"]
+	meshState := ps.hub.state["state"]
 	ps.hub.mu.Unlock()
 	active := make(map[string]bool, len(phones))
 	for _, p := range phones {
@@ -198,7 +189,9 @@ func (ps *proxySet) presenceTargets() []string {
 		if ps.tokens != nil && ps.tokens.get(pin) == "" {
 			continue
 		}
-		if active[ip] || lanAddress(addr) || (tsaddr.IsTailscaleIP(addr) && (tailnet == "starting" || tailnet == "running")) {
+		isMesh := ps.easytier != nil && ps.easytier.OwnsIP(addr) && (meshState == "starting" || meshState == "running")
+		isLAN := onLAN(addr) && (ps.easytier == nil || !ps.easytier.OwnsIP(addr))
+		if active[ip] || isLAN || isMesh {
 			targets = append(targets, ip)
 		}
 	}
@@ -232,7 +225,7 @@ func (ps *proxySet) awaitPresence(ctx context.Context, ip, pin, token string) pr
 }
 
 func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) presenceResult {
-	addr, target, err := phoneTarget(ip)
+	_, target, err := phoneTarget(ip)
 	if err != nil {
 		return presenceRejected
 	}
@@ -243,14 +236,7 @@ func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) pr
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	transport := &http.Transport{
-		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
-			if ps.dialFn == nil && ps.accountless != nil && accountlessPrefix.Contains(addr) {
-				port, _ := strconv.ParseUint(target.Port(), 10, 16)
-				// The transport may detach a dial from its request. Keep presence retries within this probe's budget.
-				return ps.accountless.dialPresence(ctx, ip, uint16(port))
-			}
-			return ps.dial(dialCtx, network, address)
-		},
+		DialContext: ps.dial,
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12, InsecureSkipVerify: true,
 			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {

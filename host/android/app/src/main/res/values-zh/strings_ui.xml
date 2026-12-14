@@ -47,28 +47,25 @@
     <string name="ui_battery_restricted">可能被暂停</string>
     <string name="ui_battery_footer">如果锁屏后容易断连，请在系统电池设置中将 DD远程 设为“不受限制”。</string>
 
-    <!-- 第 2 步：远程访问 / Tailscale -->
+    <!-- 第 2 步：远程访问 / EasyTier -->
     <string name="ui_remote_step_title">选择连接方式</string>
-    <string name="ui_tailnet_off">未登录</string>
-    <string name="ui_tailnet_needs_login">等待登录</string>
-    <string name="ui_tailnet_needs_approval">等待管理员审批</string>
-    <string name="ui_tailnet_approval_note">请让 Tailscale 网络管理员审批这台 Android 设备。审批通过后会自动上线。</string>
-    <string name="ui_tailnet_reconnecting">正在重连</string>
-    <string name="ui_tailnet_reconnecting_note">已登录 Tailscale，但当前暂时连不上 Tailscale 服务器。请检查网络或代理设置。</string>
-    <string name="ui_tailnet_tagged">设备已打标签</string>
-    <string name="ui_tailnet_tagged_note">这台 Android 设备在 Tailscale 中带有标签（Tag）。DD远程 仅允许同一用户的个人设备互通，请移除标签或换用个人账号重新登录。</string>
-    <string name="ui_tailnet_remote_off_note">已登录 Tailscale，但首页「远程控制」尚未开启。请先开启远程控制，其他设备才能连接。</string>
-    <string name="ui_tailnet_signed_in">已登录</string>
-    <string name="ui_tailnet_open_browser">在本机浏览器打开</string>
-    <string name="ui_tailnet_qr">用另一台设备扫码</string>
-    <string name="ui_tailnet_qr_desc">用另一部手机或平板扫码授权</string>
-    <string name="ui_tailnet_qr_help">用另一部手机或平板扫描，再点相机提示的链接，打开 Tailscale 登录页。</string>
-    <string name="ui_tailnet_browser_failed">无法打开浏览器，请选择另一种登录方式。</string>
-    <string name="ui_tailnet_copy">在另一台电脑上登录</string>
-    <string name="ui_tailnet_copy_short">复制链接</string>
-    <string name="ui_tailnet_copy_desc">复制授权链接到电脑打开登录</string>
-    <string name="ui_tailnet_skip">稍后设置</string>
-    <string name="ui_tailnet_running_note">已接入 Tailscale。控制端可通过同一网络查找这台设备。</string>
+    <string name="ui_easytier_off">未开启</string>
+    <string name="ui_easytier_unconfigured">未配置</string>
+    <string name="ui_easytier_connected">已连接</string>
+    <string name="ui_easytier_connecting">等待连接节点</string>
+    <string name="ui_easytier_skip">稍后设置</string>
+    <string name="ui_easytier_running_note">已接入 EasyTier（%1$s）。同一网络的控制端会自动发现这台设备。</string>
+    <string name="ui_easytier_waiting_note">已分配虚拟 IP，正在连接配置的节点服务器。</string>
+    <string name="ui_easytier_remote_off_note">EasyTier 已运行，但首页「远程控制」尚未开启。请先开启远程控制，其他设备才能连接。</string>
+    <string name="ui_easytier_network_name">网络名称</string>
+    <string name="ui_easytier_network_secret">网络密钥</string>
+    <string name="ui_easytier_peers">节点 / 中继地址</string>
+    <string name="ui_easytier_peers_hint">多个地址用逗号分隔，默认使用国内中继节点（183.230.36.171 等）</string>
+    <string name="ui_easytier_generate">随机生成</string>
+    <string name="ui_easytier_save_connect">保存并连接</string>
+    <string name="ui_easytier_saved">EasyTier 配置已保存</string>
+    <string name="ui_easytier_invalid">请填写网络名称和网络密钥。</string>
+    <string name="ui_easytier_peers_count">网内 %1$d 台设备</string>
 
     <!-- 第 5 步：准备好了 -->
     <string name="ui_ready_title">准备就绪</string>
@@ -101,7 +98,7 @@
     <string name="ui_client_app">DD远程 应用</string>
     <string name="ui_route_lan">同一 Wi‑Fi</string>
     <string name="ui_route_p2p">互联网直连</string>
-    <string name="ui_route_tailnet">经 Tailscale</string>
+    <string name="ui_route_easytier">经 EasyTier</string>
     <string name="ui_route_unknown">未知线路</string>
 
     <!-- 添加设备 -->
@@ -141,16 +138,13 @@
     <string name="ui_group_access">授权方式</string>
     <string name="ui_group_connection">连接方式</string>
     <string name="ui_network_cross_group">跨网连接</string>
-    <string name="ui_settings_tailcat_off">未开启</string>
-    <string name="ui_network_remote_group">同一网络</string>
-    <string name="ui_network_error_short">异常</string>
-    <string name="ui_network_tailnet_footer">两端登录同一个 Tailscale 账号，即可跨网连接。</string>
+    <string name="ui_network_easytier_footer">在两端填写相同的 EasyTier 网络名称、密钥和节点地址，即可跨网组网连接。</string>
     <string name="ui_group_addresses">本机网络信息</string>
     <string name="ui_network_name_hint">其他设备在 DD远程 中看到的名称</string>
-    <string name="ui_network_tailnet_account">Tailscale 账号与网络</string>
-    <string name="ui_network_tailnet_account_hint">请核对控制端显示的是否为同一个账号与网络</string>
-    <string name="ui_network_tailnet_ip">Tailscale 内网地址</string>
-    <string name="ui_network_tailnet_ip_hint">供 Tailscale 网络内获准的设备连接</string>
+    <string name="ui_network_easytier_network">EasyTier 网络</string>
+    <string name="ui_network_easytier_network_hint">控制端需加入相同的网络名称和密钥</string>
+    <string name="ui_network_easytier_ip">EasyTier 虚拟地址</string>
+    <string name="ui_network_easytier_ip_hint">供同网络内已配对的控制端连接</string>
     <string name="ui_follow_system">跟随系统</string>
     <string name="ui_language_title">语言</string>
     <string name="ui_language_note">与系统的应用语言设置同步。</string>
@@ -213,9 +207,11 @@
     <string name="ui_check_wifi_ok">网络已连接</string>
     <string name="ui_check_wifi_bad">当前无网络</string>
     <string name="ui_check_wifi_why">请检查这台 Android 设备的网络。</string>
-    <string name="ui_check_tailnet_ok">跨网方式已就绪</string>
-    <string name="ui_check_tailnet_bad">跨网方式未就绪</string>
-    <string name="ui_check_tailnet_why">跨网可用 Tailscale 或 Tailcat。只在同一 Wi‑Fi 使用时，可选局域网连接。</string>
+    <string name="ui_network_remote_group">同一网络</string>
+    <string name="ui_network_error_short">异常</string>
+    <string name="ui_check_easytier_ok">跨网方式已就绪</string>
+    <string name="ui_check_easytier_bad">EasyTier 跨网未就绪</string>
+    <string name="ui_check_easytier_why">请在「连接方式」中开启并配置 EasyTier 网络。只在同一 Wi‑Fi 使用时，可选局域网连接。</string>
     <string name="ui_check_input_bad">远程输入曾被系统拒绝</string>
     <string name="ui_check_input_why">请检查「开发者选项」里的模拟输入/安全调试开关（或关闭权限监控），再重启无线调试或 Shizuku。</string>
     <string name="ui_access_input_denied_title">Android 系统拒绝了远程输入</string>
@@ -227,7 +223,7 @@
     <string name="ui_access_input_hint">如果控制端能看到画面，但点击或滑动被系统拒绝，请在「开发者选项」开启允许模拟输入的开关（如「USB 调试（安全设置）」「禁止权限监控」或「USB 模拟点击」），再重启无线调试或 Shizuku。</string>
     <string name="ui_faq">常见问题</string>
     <string name="ui_faq_not_found_q">别的设备上看不到这台 Android 设备</string>
-    <string name="ui_faq_not_found_a">先确认首页已开启远程控制。同一 Wi‑Fi 下请开启局域网连接。跨网时可生成 Tailcat 邀请，或在「连接方式」核对两端显示相同的 Tailscale 账号与网络且处于在线状态。</string>
+    <string name="ui_faq_not_found_a">先确认首页已开启远程控制。同一 Wi‑Fi 下请开启局域网连接。跨网时请确认两端已开启 EasyTier，并填写相同的网络名称、密钥与可达的节点地址。</string>
     <string name="ui_faq_input_denied_q">能看到画面，但无法点击或提示系统拒绝远程输入</string>
     <string name="ui_faq_input_denied_a">请在「开发者选项」开启允许模拟输入的开关（如「USB 调试（安全设置）」「禁止权限监控」或「USB 模拟点击」），再重启无线调试或 Shizuku。若仅在完全息屏后无法操作，请同时将 DD远程 电池用量设为「不受限制」。</string>
     <string name="ui_faq_reboot_q">Android 设备重启后连不上了</string>
@@ -331,11 +327,11 @@
     <string name="ui_licenses_note">DD远程 以 Apache-2.0 许可发布，这里是它和其中用到的开源组件的许可证原文。</string>
     <string name="ui_privacy_intro">DD远程 让你自己的其他设备使用这台 Android 设备。下面说明它会保存什么、数据去哪里、谁能看到。</string>
     <string name="ui_privacy_s1_title">账号与数据收集</string>
-    <string name="ui_privacy_s1">局域网和 Tailcat 无需账号。使用 Tailscale 时，设备通过你的 Tailscale 网络互相找到。DD远程 不收集你的画面、操作或个人信息。</string>
+    <string name="ui_privacy_s1">局域网和 EasyTier 均无需云端账号。使用 EasyTier 时，设备使用你自己设定的网络名称与密钥组网。DD远程 不收集你的画面、操作或个人信息。</string>
     <string name="ui_privacy_s2_title">画面和操作只在你的设备之间</string>
     <string name="ui_privacy_s2">画面和操作在 Android 设备与已配对的控制端之间端到端加密传输。</string>
     <string name="ui_privacy_s3_title">会用到的外部服务</string>
-    <string name="ui_privacy_s3">Tailscale 用于让设备互相找到，会处理设备的网络地址。DD远程 已关闭 Tailscale 日志上传。建立直连时，会向公共 STUN 服务器（哔哩哔哩、Cloudflare、Google）查询本机的公网地址，它们看不到画面和操作。应用会从 GitHub 读取发行信息和下载更新包。你可以在「关于」关闭自动检查。</string>
+    <string name="ui_privacy_s3">EasyTier 会连接你配置的节点/中继服务器（默认使用国内社区节点）来发现设备并在无法直连时转发加密流量。建立直连时，会向公共 STUN 服务器（哔哩哔哩、Cloudflare、Google）查询本机的公网地址，它们看不到画面和操作。应用会从 GitHub 读取发行信息和下载更新包。你可以在「关于」关闭自动检查。</string>
     <string name="ui_privacy_s4_title">存在这台 Android 设备上的内容</string>
     <string name="ui_privacy_s4">配对设备、连接记录和无线调试密钥保存在本机。访问密码的校验值保存在 Android 凭据加密存储中，由 Android Keystore 密钥保护。DD远程 不保存密码原文，也不备份这些数据。</string>
     <string name="ui_privacy_s5_title">用到的权限</string>
@@ -379,7 +375,6 @@
     <string name="ui_log_leak_desc">远程操作期间检测到应用窗口可能出现在实体屏幕，请留意本机隐私。</string>
     <string name="ui_refused_key_mismatch">安全校验码不匹配，已阻止配对。</string>
 
-    <string name="ui_tailnet_browser_desc">在本机浏览器中直接完成授权</string>
     <string name="ui_setup_notifications_title">开启安全通知</string>
     <string name="ui_setup_notifications_desc">远程运行时，你可以从通知里立即停止。</string>
     <string name="ui_setup_notifications_r1_desc">远程运行时在通知栏显示。</string>
@@ -428,39 +423,13 @@
     </plurals>
     <string name="lan_title">局域网连接</string>
     <string name="lan_scope">用于在当前 Wi‑Fi 配对和直连，离开该网络后关闭。</string>
-    <string name="ui_pair_tailcat_title">使用 Tailcat 免登录</string>
-    <string name="ui_pair_account_title">使用 Tailscale 账号登录</string>
-    <string name="ui_pair_tailcat_desc">通过一次性邀请跨网配对。</string>
-    <string name="ui_pair_account_desc">通过两端的同一 Tailscale 账号配对。</string>
-    <string name="ui_pair_account_sign_in_here">在这里登录后，在控制端的 DD远程 使用同一账号。</string>
-    <string name="ui_pair_account_sign_in_action">登录 Tailscale</string>
-    <string name="ui_pair_account_controller_hint">在控制端的 DD远程 登录同一 Tailscale 账号，然后选择这台设备。首次远程控制时需要配对。</string>
-    <string name="ui_pair_account_create_code">生成配对码</string>
-    <string name="ui_pair_account_browser_failed">无法打开浏览器。请重试，或在「连接方式」中选择其他登录方式。</string>
-    <string name="ui_pair_tailcat_wait">开启 Tailcat 后，请等待它就绪。</string>
-    <string name="ui_pair_tailcat_invite_title">邀请控制端</string>
-    <string name="ui_pair_tailcat_invite_help">生成邀请后，可以扫码或复制邀请码。邀请 3 分钟后失效。</string>
-    <string name="ui_pair_tailcat_create">生成一次性邀请</string>
-    <string name="ui_pair_tailcat_preparing">正在生成邀请…</string>
-    <string name="ui_pair_tailcat_failed">暂时无法生成邀请，请重试。</string>
-    <string name="ui_pair_tailcat_expired">邀请已过期。请生成新邀请，再在控制端重新配对。</string>
-    <string name="ui_pair_tailcat_copy">复制邀请码</string>
-    <string name="ui_pair_tailcat_code">邀请码</string>
-    <string name="ui_pair_tailcat_code_help">复制完整邀请码，然后在控制端粘贴。</string>
-    <string name="ui_pair_tailcat_qr_help">在控制端选择「扫描二维码」，然后扫描上方的二维码。</string>
-    <string name="ui_pair_tailcat_wait_request">正在等待控制端发起配对</string>
-    <string name="ui_pair_tailcat_cancel">取消配对</string>
-    <string name="ui_pair_tailcat_cancel_title">结束这次配对？</string>
-    <string name="ui_pair_tailcat_cancel_help">邀请将立即失效。再次配对需要生成新邀请。</string>
-    <string name="ui_pair_tailcat_cancel_confirm">结束配对</string>
-    <string name="ui_pair_tailcat_controller">申请配对的控制端</string>
-    <string name="ui_pair_tailcat_verify_title">核对配对校验码</string>
-    <string name="ui_pair_tailcat_verify_code">配对校验码</string>
-    <string name="ui_pair_tailcat_verify">核对控制端上的校验码。一致时才允许配对。</string>
-    <string name="ui_pair_tailcat_approve">一致，允许配对</string>
-    <string name="ui_pair_tailcat_approved_title">已允许配对</string>
-    <string name="ui_pair_tailcat_approved">正在等待控制端完成配对</string>
-    <string name="ui_pair_tailcat_complete">控制端已配对</string>
+    <string name="ui_pair_easytier_title">EasyTier 跨网连接</string>
+    <string name="ui_pair_easytier_desc">通过 EasyTier 二维码或共享网络配置跨网配对。</string>
+    <string name="ui_pair_easytier_setup_btn">启用并启动 EasyTier</string>
+    <string name="ui_pair_easytier_need_config">请先开启 EasyTier 并等待虚拟 IP 就绪，即可生成跨网配对二维码。</string>
+    <string name="ui_pair_easytier_copy_invite">复制 EasyTier 配对链接</string>
+    <string name="ui_pair_easytier_qr_hint">在控制端扫码或粘贴链接，会自动同步 EasyTier 网络配置并完成配对。</string>
+    <string name="ui_pair_easytier_code_hint">若控制端已加入同一 EasyTier 网络「%1$s」，可输入地址 %2$s 与上方 6 位配对码并核对校验码。</string>
     <string name="ui_pair_lan_desc">两台设备连着同一 Wi‑Fi 时使用。</string>
     <string name="ui_pair_show_qr">二维码</string>
     <string name="ui_pair_show_code">配对码</string>
@@ -496,14 +465,8 @@
     <string name="ui_setup_connection_skip_note">只在同一 Wi‑Fi 使用？跨网可稍后设置。</string>
     <string name="ui_setup_lan_desc">同一 Wi‑Fi 扫码，无需登录。</string>
     <string name="ui_setup_lan_unavailable">请先连接 Wi‑Fi，再开启局域网连接。</string>
-    <string name="ui_setup_tailscale_title">Tailscale 账号</string>
-    <string name="ui_setup_tailscale_desc">两端登录同一账号。</string>
-    <string name="ui_setup_tailcat_enable">开启 Tailcat 跨网</string>
-    <string name="ui_setup_tailcat_how">Tailcat 如何连接</string>
-    <string name="ui_setup_tailcat_direct">跨网时先通过公共中继（DERP）找到彼此，再尝试加密直连。</string>
-    <string name="ui_setup_tailcat_relay">无法直连时继续走加密中继，画面流畅度可能受限。</string>
-    <string name="ui_settings_tailcat_label">免登录</string>
-    <string name="ui_settings_tailcat_note">在「添加设备」中生成一次性 Tailcat 邀请，无需账号即可跨网配对。</string>
+    <string name="ui_setup_easytier_title">EasyTier 跨网</string>
+    <string name="ui_setup_easytier_desc">通过内置用户态 EasyTier 跨网连接，无需 Root 或 VPN。</string>
     <string name="ui_setup_password_desc">已配对设备用这个密码解锁。</string>
     <string name="ui_setup_password_save">保存并继续</string>
     <string name="ui_setup_password_owner">保存时需验证机主身份。</string>
@@ -513,9 +476,8 @@
     <string name="ui_setup_apps_desc">选择可远程打开的应用。</string>
     <string name="ui_setup_access_already_running">跳过，DD远程 已在运行</string>
     <string name="ui_settings_lan_label">局域网</string>
-    <string name="ui_settings_tailscale_label">Tailscale</string>
+    <string name="ui_settings_easytier_label">EasyTier</string>
     <string name="ui_setup_wireless_developer">在「关于手机」连点「版本号」7 次。</string>
-    <string name="ui_setup_tailcat_short">通过 Tailcat 跨网配对和连接。</string>
     <string name="ui_setup_password_min">6–64 个字符。</string>
     <string name="ui_setup_password_guard">失败保护</string>
 </resources>

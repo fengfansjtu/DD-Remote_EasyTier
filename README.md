@@ -31,7 +31,7 @@
 - **免 Root**：无线调试、网络调试、Shizuku、Root 任选其一
 - **只开允许的应用**：未勾选的应用不传画面，也不接受点击
 - **就近直连**：同一 Wi‑Fi 局域网直连，跨网 WebRTC 点对点，加密中转兜底
-- **零服务器**：内置 Tailscale，无需另装、不占 VPN，也没有 DD远程账号
+- **零服务器**：内置纯用户态 EasyTier，无需另装、不占 VPN，也没有 DD远程账号
 - **五端一致**：macOS、Windows、Linux、Android、iOS 共用一套界面
 
 ## 工作原理
@@ -40,7 +40,7 @@
 
 <p align="center"><img src="assets/images/network-paths.zh.svg" width="880" alt="同一 Wi‑Fi 直连、远程点对点直连、加密中转保底三条线路" /></p>
 
-被控端以 Android shell 身份运行引擎，创建虚拟屏幕、硬件编码画面并注入输入。Tailscale 只负责让两端找到彼此，画面在设备之间直接加密传输。详见[架构说明](docs/zh-CN/remote.md)。
+被控端以 Android shell 身份运行引擎，创建虚拟屏幕、硬件编码画面并注入输入。内置的纯用户态 EasyTier 负责跨网发现与打洞组网（不占用系统 VPN），画面在设备之间直接加密传输。详见[架构说明](docs/zh-CN/remote.md)。
 
 ## 安全
 
@@ -59,7 +59,7 @@
 ## 构建
 
 ```sh
-scripts/build-tsnet.sh                                    # 内置 Tailscale
+scripts/build-easytier.sh                                 # 内置 EasyTier（桌面 + Android）
 host/android/gradlew -p host/android :app:assembleDebug   # Android 被控端
 scripts/build-macos.sh                                    # macOS 控制端
 ```
@@ -67,7 +67,8 @@ scripts/build-macos.sh                                    # macOS 控制端
 其他平台与测试见[源码构建](docs/zh-CN/build.md)。
 
 ```
-host/android/       被控端：应用、引擎、虚拟桌面、内置 Tailscale
+easytier-helper/    纯用户态 EasyTier 组网进程（Host + Controller 共用）
+host/android/       被控端：应用、引擎、虚拟桌面、内置 EasyTier
 controller/web/     所有控制端共用的控制页面
 controller/core/    共用 Go 核心
 controller/*/       各平台窗口外壳
@@ -81,5 +82,3 @@ design/             标志与共用样式
 ## 许可证
 
 [Apache-2.0](LICENSE) · [第三方声明](NOTICE)
-
-Tailscale 是 Tailscale Inc. 的商标，本项目与其无关联。

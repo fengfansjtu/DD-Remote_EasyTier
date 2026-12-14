@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Coordinates the remote session behind an explicit owner-controlled master switch.
- * When off, no HTTP server, virtual display, or Tailscale tunnel runs on this phone.
- * When on, the loopback-only server and Tailscale tunnel stay up and recover automatically.
+ * When off, no HTTP server, virtual display, or EasyTier tunnel runs on this phone.
+ * When on, the loopback-only server and EasyTier tunnel stay up and recover automatically.
  */
 class Sessions(private val app: RemoteApp) {
     data class Snapshot(
@@ -52,15 +52,15 @@ class Sessions(private val app: RemoteApp) {
     private var nextTryAt = 0L
     private var failures = 0
 
-    /** Explicit owner toggle from the Home switch: turning off tears down server, virtual display, and Tailscale. */
+    /** Explicit owner toggle from the Home switch: turning off tears down server, virtual display, and EasyTier. */
     fun setEnabled(on: Boolean) {
         if (_enabled.value == on && (!on || RemoteService.state == RemoteService.State.RUNNING)) return
         prefs.edit().putBoolean(KEY_USER_ENABLED, on).apply()
         _enabled.value = on
         _problem.value = null
         if (on) {
-            if (app.tailnet.enabled || app.accountless.enabled) askToRunUnrestricted()
-            if (app.lock.isSet.value && app.tailnet.enabled) app.tailnet.start()
+            if (app.easytier.enabled) askToRunUnrestricted()
+            if (app.lock.isSet.value && app.easytier.enabled) app.easytier.start()
             nextTryAt = 0L
             failures = 0
             keepOn()
@@ -72,7 +72,7 @@ class Sessions(private val app: RemoteApp) {
                 app.startService(Intent(app, RemoteService::class.java).setAction(RemoteService.ACTION_STOP))
             }
             app.lan.setEnabled(false)
-            app.tailnet.stop()
+            app.easytier.stop()
             RemoteService.startedAtMs = 0L
             RemoteService.state = RemoteService.State.IDLE
             poll()
@@ -194,7 +194,7 @@ class Sessions(private val app: RemoteApp) {
 
     private suspend fun tryStart(): StartProblem? {
         try {
-            if (app.tailnet.enabled) app.tailnet.start()
+            if (app.easytier.enabled) app.easytier.start()
             val problem = withContext(Dispatchers.IO) {
                 if (!launchEngine()) return@withContext StartProblem.NEEDS_ACCESS
                 repeat(40) {

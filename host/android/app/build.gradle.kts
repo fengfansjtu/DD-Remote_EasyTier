@@ -12,7 +12,7 @@ android {
     compileSdk = 35
     ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId = "com.ybblab.ddremote"
+        applicationId = "com.ybblab.ddremote.easytier"
         minSdk = 33
         resourceConfigurations += listOf("en", "zh")
         targetSdk = 35
@@ -53,6 +53,7 @@ android {
     }
     buildFeatures {
         aidl = true
+        buildConfig = true
         compose = true
     }
 }
@@ -66,12 +67,12 @@ val copyControllerAssets = tasks.register<Copy>("copyControllerAssets") {
     into(controllerAssets.map { it.dir("controller") })
 }
 android.sourceSets.getByName("main").assets.srcDir(controllerAssets)
-// Licences for what the APK ships: the repository's own, the texts in LICENSES/, and the Tailscale helper's modules.
+// Licences for what the APK ships: the repository's own, the texts in LICENSES/, and the EasyTier helper's modules.
 val licenseAssets = layout.buildDirectory.dir("generated/licenseAssets")
 val copyLicenseAssets = tasks.register<Copy>("copyLicenseAssets") {
     from(rootProject.file("../../LICENSE"), rootProject.file("../../NOTICE"))
     from(rootProject.file("../../LICENSES")) { exclude("NSIS-Zlib.txt") }
-    from(rootProject.file("tsnet/THIRD_PARTY_LICENSES.txt")) { rename { "tsnet-THIRD_PARTY_LICENSES.txt" } }
+    from(rootProject.file("../../easytier-helper/THIRD_PARTY_LICENSES.txt")) { rename { "easytier-THIRD_PARTY_LICENSES.txt" } }
     into(licenseAssets.map { it.dir("licenses") })
 }
 android.sourceSets.getByName("main").assets.srcDir(licenseAssets)

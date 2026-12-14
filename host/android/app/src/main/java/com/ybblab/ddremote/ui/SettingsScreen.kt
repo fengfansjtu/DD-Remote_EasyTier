@@ -37,7 +37,7 @@ import com.ybblab.ddremote.PairingRegistry
 import com.ybblab.ddremote.R
 import com.ybblab.ddremote.RemoteService
 import com.ybblab.ddremote.RemoteApp
-import com.ybblab.ddremote.tailnet.TailnetState
+import com.ybblab.ddremote.easytier.EasyTierState
 import com.ybblab.ddremote.ui.icons.RemoteIcons
 import com.ybblab.ddremote.ui.theme.AppShapes
 import com.ybblab.ddremote.ui.theme.Ink
@@ -64,27 +64,24 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val access by app.accessController.state.collectAsStateWithLifecycle()
-    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
-    val accountless by app.accountless.state.collectAsStateWithLifecycle()
+    val easytier by app.easytier.state.collectAsStateWithLifecycle()
+    val cfg by app.easytier.config.collectAsStateWithLifecycle()
     val lan by app.lan.state.collectAsStateWithLifecycle()
-    // Every method that is on, so a phone reachable on the local network and across networks says both.
     val methodsOn = listOfNotNull(
         if (lan.enabled) stringResource(R.string.ui_settings_lan_label) else null,
-        if (app.accountless.enabled) stringResource(R.string.ui_settings_tailcat_label) else null,
-        if (app.tailnet.enabled) stringResource(R.string.ui_settings_tailscale_label) else null,
+        if (app.easytier.enabled) stringResource(R.string.ui_settings_easytier_label) else null,
     )
     val connectionSummary = when {
-        tailnet.status == TailnetState.Status.NEEDS_LOGIN -> stringResource(R.string.ui_tailnet_needs_login)
-        tailnet.status == TailnetState.Status.NEEDS_APPROVAL -> stringResource(R.string.ui_tailnet_needs_approval)
-        tailnet.status == TailnetState.Status.RUNNING && tailnet.tagged -> stringResource(R.string.ui_tailnet_tagged)
-        tailnet.status == TailnetState.Status.RUNNING && !tailnet.online -> stringResource(R.string.ui_tailnet_reconnecting)
+        easytier.status == EasyTierState.Status.ERROR -> stringResource(R.string.ui_network_error_short)
+        easytier.status == EasyTierState.Status.RUNNING && !easytier.online -> stringResource(R.string.ui_easytier_connecting)
         methodsOn.isEmpty() -> stringResource(R.string.ui_setup_connection_off)
         else -> methodsOn.joinToString(" · ")
     }
     val connectionDot = when {
-        tailnet.status == TailnetState.Status.NEEDS_LOGIN || tailnet.status == TailnetState.Status.NEEDS_APPROVAL -> StatusWarning
-        tailnet.status == TailnetState.Status.RUNNING && (tailnet.tagged || !tailnet.online) -> StatusWarning
-        tailnet.status == TailnetState.Status.RUNNING || accountless.status == TailnetState.Status.RUNNING -> Ink.live
+        easytier.status == EasyTierState.Status.ERROR -> StatusError
+        easytier.status == EasyTierState.Status.RUNNING && !easytier.online -> StatusWarning
+        easytier.status == EasyTierState.Status.RUNNING || lan.enabled -> Ink.live
+        cfg.isConfigured && app.easytier.enabled -> StatusWarning
         else -> null
     }
     val currentLangTag = currentLanguageTag(context)
@@ -183,25 +180,23 @@ fun LanguageScreen(onBack: () -> Unit) {
 internal fun versionName(app: RemoteApp): String =
     runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull().orEmpty()
 
-/** Local access and the two ways to reach this Android device across networks. */
+/** Local access and EasyTier cross-network mesh configuration. */
 @Composable
 fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
     val context = LocalContext.current
-    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
+    val easytier by app.easytier.state.collectAsStateWithLifecycle()
+    val cfg by app.easytier.config.collectAsStateWithLifecycle()
     val lan by app.lan.state.collectAsStateWithLifecycle()
     val remoteEnabled by app.sessions.enabled.collectAsStateWithLifecycle()
-    var confirmSignOut by remember { mutableStateOf(false) }
-    val tailnetRunning = tailnet.status == TailnetState.Status.RUNNING
-    val tailnetApproval = tailnet.status == TailnetState.Status.NEEDS_APPROVAL
-    val loginUrl = tailnet.loginUrl.takeIf { tailnet.status == TailnetState.Status.NEEDS_LOGIN }
-    val waiting = tailnet.status == TailnetState.Status.STARTING
+    var confirmReset by remember { mutableStateOf(false) }
+    val running = easytier.status == EasyTierState.Status.RUNNING
 
-    if (confirmSignOut) ConfirmDialog(
-        title = stringResource(R.string.tailnet_sign_out),
-        text = stringResource(R.string.tailnet_sign_out_note),
-        confirm = stringResource(R.string.tailnet_sign_out),
-        onConfirm = { confirmSignOut = false; app.tailnet.signOut() },
-        onDismiss = { confirmSignOut = false },
+    if (confirmReset) ConfirmDialog(
+        title = stringResource(R.string.easytier_reset),
+        text = stringResource(R.string.easytier_reset_note),
+        confirm = stringResource(R.string.easytier_reset),
+        onConfirm = { confirmReset = false; app.easytier.resetConfig() },
+        onDismiss = { confirmReset = false },
     )
 
     SubScreen(stringResource(R.string.ui_group_connection), onBack = onBack) { padding ->
@@ -214,62 +209,56 @@ fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
                 }
             }
             GroupTitle(stringResource(R.string.ui_network_cross_group), Modifier.padding(top = 20.dp))
-            TailcatConnectionSetting(app)
-            GroupFooter(stringResource(R.string.ui_settings_tailcat_note))
-            Spacer(Modifier.height(12.dp))
             Card {
-                Column(Modifier.animateContentSize()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconTile(RemoteIcons.Globe)
-                        Column(Modifier.weight(1f).padding(start = 11.dp, end = 8.dp)) {
-                            Text(stringResource(R.string.ui_setup_tailscale_title), style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold, color = Ink.primary)
-                            Text(tailnetStatusText(tailnet, app.tailnet.enabled), style = MaterialTheme.typography.bodySmall,
-                                color = Ink.secondary, modifier = Modifier.padding(top = 2.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconTile(RemoteIcons.Globe)
+                    Column(Modifier.weight(1f).padding(start = 11.dp, end = 8.dp)) {
+                        Text(stringResource(R.string.ui_setup_easytier_title), style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold, color = Ink.primary)
+                        val sub = buildString {
+                            append(easyTierStatusText(easytier, app.easytier.enabled, cfg.isConfigured))
+                            if (running && easytier.peerCount > 0) {
+                                append(" · ")
+                                append(stringResource(R.string.ui_easytier_peers_count, easytier.peerCount))
+                            }
                         }
-                        when {
-                            tailnetRunning && tailnet.tagged -> StatusPill(stringResource(R.string.ui_tailnet_tagged), StatusWarning)
-                            tailnetRunning && !tailnet.online -> StatusPill(stringResource(R.string.ui_tailnet_reconnecting), StatusWarning)
-                            tailnetRunning -> StatusPill(stringResource(R.string.ui_tailnet_signed_in), Ink.live)
-                            tailnetApproval -> StatusPill(stringResource(R.string.ui_tailnet_needs_approval), StatusWarning)
-                            loginUrl != null -> StatusPill(stringResource(R.string.ui_tailnet_needs_login), StatusWarning)
-                            waiting -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ink.secondary)
-                            tailnet.status == TailnetState.Status.ERROR -> StatusPill(stringResource(R.string.ui_network_error_short), StatusError)
-                            else -> StatusPill(stringResource(R.string.ui_tailnet_off), Ink.secondary, showDot = false)
-                        }
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = Ink.secondary, modifier = Modifier.padding(top = 2.dp))
                     }
-
                     when {
-                        tailnetRunning || tailnetApproval -> {
-                            InsetDivider(14.dp)
-                            ListRow(
-                                title = stringResource(R.string.tailnet_sign_out),
-                                titleColor = StatusError,
-                                onClick = { confirmSignOut = true },
-                            )
-                        }
-                        else -> {
-                            InsetDivider(14.dp)
-                            TailnetSignInChoices(app.tailnet, tailnet)
-                        }
+                        running && easytier.online -> StatusPill(stringResource(R.string.ui_easytier_connected), Ink.live)
+                        running -> StatusPill(stringResource(R.string.ui_easytier_connecting), StatusWarning)
+                        easytier.status == EasyTierState.Status.STARTING ->
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ink.secondary)
+                        easytier.status == EasyTierState.Status.ERROR ->
+                            StatusPill(stringResource(R.string.ui_network_error_short), StatusError)
+                        else -> StatusPill(stringResource(R.string.ui_easytier_off), Ink.secondary, showDot = false)
                     }
                 }
             }
-            val tailnetWarning = when {
-                tailnetApproval -> R.string.ui_tailnet_approval_note
-                tailnetRunning && tailnet.tagged -> R.string.ui_tailnet_tagged_note
-                tailnetRunning && !tailnet.online -> R.string.ui_tailnet_reconnecting_note
-                tailnetRunning && !remoteEnabled -> R.string.ui_tailnet_remote_off_note
+            Spacer(Modifier.height(10.dp))
+            EasyTierConfigCard(app.easytier, easytier, cfg)
+            if (cfg.isConfigured) {
+                Spacer(Modifier.height(10.dp))
+                Card {
+                    ListRow(
+                        title = stringResource(R.string.easytier_reset),
+                        titleColor = StatusError,
+                        onClick = { confirmReset = true },
+                    )
+                }
+            }
+            val warningRes = when {
+                running && !easytier.online -> R.string.ui_easytier_waiting_note
+                running && !remoteEnabled -> R.string.ui_easytier_remote_off_note
                 else -> null
             }
-            GroupFooter(stringResource(tailnetWarning ?: R.string.ui_network_tailnet_footer), warning = tailnetWarning != null)
+            GroupFooter(stringResource(warningRes ?: R.string.ui_network_easytier_footer), warning = warningRes != null)
 
-            // Read-only network & security posture panel
             GroupTitle(stringResource(R.string.ui_group_addresses), Modifier.padding(top = 24.dp))
-            val deviceDisplayName = phoneName(context, tailnet)
+            val deviceDisplayName = phoneName(context, easytier)
             InfoPanel {
                 InfoSpecItem(
                     label = stringResource(R.string.ui_phone_name),
@@ -277,21 +266,21 @@ fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
                     hint = stringResource(R.string.ui_network_name_hint),
                     onCopy = { copy(context, deviceDisplayName, R.string.ui_copied) },
                 )
-                tailnet.accountSummary.takeIf { it.isNotEmpty() }?.let { account ->
+                cfg.networkName.takeIf { it.isNotEmpty() }?.let { net ->
                     InfoPanelDivider()
                     InfoSpecItem(
-                        label = stringResource(R.string.ui_network_tailnet_account),
-                        value = account,
-                        hint = stringResource(R.string.ui_network_tailnet_account_hint),
-                        onCopy = { copy(context, account, R.string.ui_copied) },
+                        label = stringResource(R.string.ui_network_easytier_network),
+                        value = net,
+                        hint = stringResource(R.string.ui_network_easytier_network_hint),
+                        onCopy = { copy(context, net, R.string.ui_copied) },
                     )
                 }
-                tailnet.address?.let { address ->
+                easytier.address?.let { address ->
                     InfoPanelDivider()
                     InfoSpecItem(
-                        label = stringResource(R.string.ui_network_tailnet_ip),
+                        label = stringResource(R.string.ui_network_easytier_ip),
                         value = address,
-                        hint = tailnet.dnsName.removeSuffix(".").ifEmpty { stringResource(R.string.ui_network_tailnet_ip_hint) },
+                        hint = stringResource(R.string.ui_network_easytier_ip_hint),
                         monospace = true,
                         onCopy = { copy(context, address, R.string.ui_copied) },
                     )
@@ -304,29 +293,6 @@ fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(32.dp))
-        }
-    }
-}
-
-@Composable
-internal fun TailcatConnectionSetting(app: RemoteApp) {
-    val accountless by app.accountless.state.collectAsStateWithLifecycle()
-    var enabled by remember { mutableStateOf(app.accountless.enabled) }
-    val status = when {
-        !enabled -> R.string.ui_settings_tailcat_off
-        accountless.status == TailnetState.Status.STARTING -> R.string.accountless_starting
-        accountless.status == TailnetState.Status.ERROR || !app.accountless.available -> R.string.accountless_unavailable
-        accountless.status == TailnetState.Status.RUNNING -> R.string.accountless_ready
-        else -> R.string.accountless_waiting
-    }
-    Card {
-        ListRow(stringResource(R.string.accountless_title), stringResource(status),
-            leading = { IconTile(RemoteIcons.Link) }) {
-            RemoteSwitch(enabled, onCheckedChange = { checked ->
-                enabled = checked
-                app.accountless.enabled = checked
-                if (checked && RemoteService.state == RemoteService.State.RUNNING) app.accountless.start()
-            })
         }
     }
 }

@@ -23,7 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ybblab.ddremote.R
 import com.ybblab.ddremote.RemoteApp
 import com.ybblab.ddremote.RemoteService
-import com.ybblab.ddremote.tailnet.TailnetState
+import com.ybblab.ddremote.easytier.EasyTierState
 import com.ybblab.ddremote.ui.icons.RemoteIcons
 import com.ybblab.ddremote.ui.theme.Ink
 import com.ybblab.ddremote.ui.theme.StatusWarning
@@ -37,8 +37,7 @@ fun HelpScreen(app: RemoteApp, onBack: () -> Unit, onOpenAccess: () -> Unit, onO
     val context = LocalContext.current
     val access by app.accessController.state.collectAsStateWithLifecycle()
     val snapshot by app.sessions.snapshot.collectAsStateWithLifecycle()
-    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
-    val accountless by app.accountless.state.collectAsStateWithLifecycle()
+    val easytier by app.easytier.state.collectAsStateWithLifecycle()
     val inputDenial by app.inputDiagnostics.lastDenial.collectAsStateWithLifecycle()
     val remoteEnabled by app.sessions.enabled.collectAsStateWithLifecycle()
     val starting by app.sessions.starting.collectAsStateWithLifecycle()
@@ -46,8 +45,7 @@ fun HelpScreen(app: RemoteApp, onBack: () -> Unit, onOpenAccess: () -> Unit, onO
     val online = remember(snapshot.state) {
         runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null }.getOrDefault(false)
     }
-    val crossNetworkReady = (tailnet.status == TailnetState.Status.RUNNING && tailnet.online && !tailnet.tagged) ||
-        accountless.status == TailnetState.Status.RUNNING
+    val crossNetworkReady = easytier.status == EasyTierState.Status.RUNNING && easytier.online
 
     SubScreen(stringResource(R.string.ui_help_title), onBack = onBack) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -84,7 +82,7 @@ fun HelpScreen(app: RemoteApp, onBack: () -> Unit, onOpenAccess: () -> Unit, onO
                 InsetDivider(48.dp)
                 Check(online, R.string.ui_check_wifi_ok, R.string.ui_check_wifi_bad, R.string.ui_check_wifi_why, null) {}
                 InsetDivider(48.dp)
-                Check(crossNetworkReady, R.string.ui_check_tailnet_ok, R.string.ui_check_tailnet_bad, R.string.ui_check_tailnet_why,
+                Check(crossNetworkReady, R.string.ui_check_easytier_ok, R.string.ui_check_easytier_bad, R.string.ui_check_easytier_why,
                     R.string.ui_group_connection, onOpenNetwork)
             }
 

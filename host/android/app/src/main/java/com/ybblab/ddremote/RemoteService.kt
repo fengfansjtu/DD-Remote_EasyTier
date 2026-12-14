@@ -58,10 +58,9 @@ class RemoteService : Service() {
                 Intent.ACTION_SCREEN_OFF -> "screen_locked"
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> "screen_unlocked"
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
-                    // Leaving Doze: have both tunnels look at the network again instead of waiting for their own poll.
+                    // Leaving Doze: have EasyTier look at the network again instead of waiting for its own poll.
                     if (!getSystemService(PowerManager::class.java).isDeviceIdleMode) executor.execute {
-                        app.tailnet.networkMayHaveChanged()
-                        app.accountless.networkMayHaveChanged()
+                        app.easytier.networkMayHaveChanged()
                     }
                     return
                 }
@@ -158,8 +157,7 @@ class RemoteService : Service() {
             mainHandler.post { if (!destroyed && !intentionalStop) stopSession(reason = STOP_REASON_NOTIFICATIONS) }
             return
         }
-        app.tailnet.maintainConnection()
-        app.accountless.maintainConnection()
+        app.easytier.maintainConnection()
         val engine = app.bridge.connectedEngine()
         val currentServer = server
         if (engine == null) {
@@ -230,7 +228,7 @@ class RemoteService : Service() {
         mainHandler.post { updateNotification() }
     }
 
-    /** Starts the phone's server, its Wi-Fi discovery and the accountless tunnel. Null when it could not start. */
+    /** Starts the phone's server and its Wi-Fi discovery. Null when it could not start. */
     private fun openServer(): RemoteHttpServer? = synchronized(serverLock) {
         if (destroyed || intentionalStop) return null
         server?.let { return it }
@@ -243,7 +241,6 @@ class RemoteService : Service() {
             appPolicy = app.appPolicy,
             rtcTransport = app.rtc,
             bridgeSecret = app.bridgeSecret,
-            accountless = app.accountless,
             engineNeedsAccess = { !app.accessController.state.value.ready },
             onActiveControllersChanged = { names -> mainHandler.post { controllersChanged(names) } },
             onControllerConnected = {
@@ -268,7 +265,6 @@ class RemoteService : Service() {
         mainHandler.post {
             if (!destroyed && !intentionalStop) {
                 app.lan.attach(replacement)
-                app.accountless.start()
             }
         }
         current = replacement
@@ -314,8 +310,7 @@ class RemoteService : Service() {
         server?.stopAccepting()
         try {
             if (fromNotification) app.sessions.markDisabledFromNotification()
-            app.accountless.stop()
-            if (fromNotification || reason == STOP_REASON_NOTIFICATIONS) app.tailnet.stop()
+            if (fromNotification || reason == STOP_REASON_NOTIFICATIONS) app.easytier.stop()
             recovery?.cancel(false)
             engineScope.cancel()
             releaseStandby()
@@ -423,7 +418,6 @@ class RemoteService : Service() {
     }
 
     override fun onDestroy() {
-        app.accountless.stop()
         releaseStandby()
         if (screenReceiverRegistered) {
             runCatching { unregisterReceiver(screenReceiver) }

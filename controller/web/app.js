@@ -62,8 +62,8 @@
       linkFailed: '连不上这台 Android 设备', linkFailedWhy: '请确认 Android 设备已联网、首页的远程控制已开启。DD远程 会继续在后台重试。',
       linkAttempt: n => n > 1 ? `第 ${n} 次尝试` : '',
       connectionTitle: '连接', stRoute: '线路', stRtt: '延迟', stFps: '帧率', stRate: '码率', stStream: '画面',
-      routeRtc: '直连', routeLocal: '同一 Wi‑Fi', routeDirect: '经 Tailscale · 直连', routeDerp: '经 Tailscale · 中转', routePeerRelay: '经 Tailscale · 中转',
-      routeTunnel: '经 Tailscale', routeAccountless: 'Tailcat（免登录）', routeTailcatDirect: '经 Tailcat · 直连', routeTailcatRelay: '经 Tailcat · 中转', routeWs: '网页连接', routeHttp: '网页连接（兼容模式）', otherPhone: '切换 Android 设备',
+      routeRtc: '直连', routeLocal: '同一 Wi‑Fi', routeDirect: '经 EasyTier · 直连', routeRelay: '经 EasyTier · 中继',
+      routeTunnel: '经 EasyTier', routeWs: '网页连接', routeHttp: '网页连接（兼容模式）', otherPhone: '切换 Android 设备',
       settings: '设置', settingsDone: '完成', quality: '画质', resolution: '分辨率与方向',
       resPortrait: '竖屏分辨率', resLandscape: '横屏分辨率（平板规格）',
       tabletHd: '高清', tabletStandard: '标准', tabletClassic: '4:3', tabletLight: '流畅',
@@ -93,9 +93,9 @@
       scKeysTitle: '快捷键', scPin: '窗口置顶 / 取消置顶', scSwitch: '切换 Android 设备', scSettings: '打开设置',
       scReload: '刷新页面', scClipboard: '复制 / 粘贴 / 全选（映射到 Android 设备）',
       privIntro: 'DD远程 让你用自己的设备控制自己的 Android 设备。以下是本地保存的内容与数据流向说明。',
-      priv1Title: '账号与数据收集', priv1Body: '不在同一网络时，DD远程 通过你的 Tailscale 账号让设备互相找到；同一 Wi‑Fi 下可以不登录。DD远程 不收集你的画面、操作或个人信息。',
+      priv1Title: '网络配置与数据收集', priv1Body: '不在同一网络时，DD远程 通过你配置的 EasyTier 虚拟网络让设备互相找到；同一 Wi‑Fi 下可直接连接。DD远程 不收集你的画面、操作或个人信息。',
       priv2Title: '设备间端到端加密传输', priv2Body: '画面和操作在 Android 设备与已配对的控制端之间端到端加密传输。',
-      priv3Title: '用到的外部网络服务', priv3Body: '跨网连接使用 Tailscale 服务或公共中继来让设备相互找到，服务会处理网络地址。建立直连时，会向公共 STUN 服务器（哔哩哔哩、Cloudflare、Google）查询公网地址，它们看不到画面和操作。',
+      priv3Title: '用到的外部网络服务', priv3Body: '跨网连接使用 EasyTier 共享节点或公共 STUN 来建立点对点连接（若无法直连则经节点加密转发）。它们看不到你的画面与输入。',
       priv4Title: '保存在本地的内容', priv4Body: '配对令牌和已信任的安全校验码只保存在你自己的设备上，取消配对或移除信任后立即清除。',
       controllerDevice: '当前控制端',
     },
@@ -156,8 +156,8 @@
       linkFailed: "Can't reach this Android device", linkFailedWhy: 'Check that the Android device is online and Remote is turned on in its Home screen. DD-Remote keeps trying in the background.',
       linkAttempt: n => n > 1 ? `Attempt ${n}` : '',
       connectionTitle: 'Connection', stRoute: 'Route', stRtt: 'Latency', stFps: 'Frame rate', stRate: 'Bitrate', stStream: 'Picture',
-      routeRtc: 'Direct', routeLocal: 'Same Wi‑Fi', routeDirect: 'Via Tailscale · direct', routeDerp: 'Via Tailscale · relay', routePeerRelay: 'Via Tailscale · relay',
-      routeTunnel: 'Via Tailscale', routeAccountless: 'Tailcat (no sign-in)', routeTailcatDirect: 'Via Tailcat · direct', routeTailcatRelay: 'Via Tailcat · relay', routeWs: 'Web connection', routeHttp: 'Web connection (compatibility)', otherPhone: 'Switch Android device',
+      routeRtc: 'Direct', routeLocal: 'Same Wi‑Fi', routeDirect: 'Via EasyTier · direct', routeRelay: 'Via EasyTier · relay',
+      routeTunnel: 'Via EasyTier', routeWs: 'Web connection', routeHttp: 'Web connection (compatibility)', otherPhone: 'Switch Android device',
       settings: 'Settings', settingsDone: 'Done', quality: 'Picture quality', resolution: 'Resolution & orientation',
       resPortrait: 'Portrait sizes', resLandscape: 'Landscape sizes (tablet)',
       tabletHd: 'HD', tabletStandard: 'Standard', tabletClassic: '4:3', tabletLight: 'Smooth',
@@ -187,9 +187,9 @@
       scKeysTitle: 'Keyboard shortcuts', scPin: 'Keep window on top', scSwitch: 'Switch Android device', scSettings: 'Settings',
       scReload: 'Reload', scClipboard: 'Copy / Paste / Select all (on Android device)',
       privIntro: 'DD-Remote lets your own devices control your Android device. Here is what stays local, where traffic goes, and who can see it.',
-      priv1Title: 'Account and data collection', priv1Body: 'On different networks, DD-Remote uses your Tailscale account so your devices can find each other; on the same Wi‑Fi no sign-in is needed. DD-Remote does not collect your screen, input or personal data.',
+      priv1Title: 'Network & data collection', priv1Body: 'On different networks, DD-Remote uses your EasyTier network name and secret so your devices can find each other; on the same Wi‑Fi no mesh configuration is needed. DD-Remote does not collect your screen, input or personal data.',
       priv2Title: 'End-to-end encrypted between your devices', priv2Body: 'Screen video and input are end-to-end encrypted between the Android device and the paired controller.',
-      priv3Title: 'External network services used', priv3Body: 'Cross-network connections use Tailscale services or a public relay to help devices find each other. These services process network addresses. To set up a direct connection, public STUN servers (Bilibili, Cloudflare and Google) are asked for public addresses; they never see the screen or input.',
+      priv3Title: 'External network services used', priv3Body: 'Cross-network connections use EasyTier peer servers and public STUN to set up encrypted peer-to-peer links (falling back to encrypted relay when direct paths fail); they never see the screen or input.',
       priv4Title: 'Stored locally', priv4Body: 'Pairing tokens and trusted verification codes stay only on your devices and are deleted as soon as you unpair or remove trust.',
       controllerDevice: 'This controller',
     }
@@ -222,7 +222,7 @@
     return resolveLang(langPref) === 'zh-CN' ? `${name}（${model}）` : `${name} (${model})`;
   }
   let words = DICTS[resolveLang(langPref)];
-  let tailnetRoutes = { accountless: words.routeAccountless, lan: words.routeLocal, direct: words.routeDirect, derp: words.routeDerp, peerRelay: words.routePeerRelay };
+  let tailnetRoutes = { lan: words.routeLocal, direct: words.routeDirect, relay: words.routeRelay };
   let appVersion = '';
 
   const $ = id => document.getElementById(id);
@@ -230,7 +230,7 @@
   function applyI18nDOM() {
     const code = resolveLang(langPref);
     words = DICTS[code];
-    tailnetRoutes = { accountless: words.routeAccountless, lan: words.routeLocal, direct: words.routeDirect, derp: words.routeDerp, peerRelay: words.routePeerRelay };
+    tailnetRoutes = { lan: words.routeLocal, direct: words.routeDirect, relay: words.routeRelay };
     document.title = words.brand;
     document.documentElement.lang = code;
     document.querySelectorAll('[data-i18n]').forEach(e => { const v = words[e.dataset.i18n]; if (typeof v === 'string') e.textContent = v; });
@@ -774,10 +774,6 @@
     if (videoTransport === 'rtc') return rtc?.path === 'lan' ? words.routeLan : rtc?.path === 'p2p' ? words.routeP2p : words.routeRtc;
     if (inApp) {
       const phone = devices.find(p => p.ip === currentIp);
-      if (phone?.route === 'accountless') {
-        if (phone.tailcatPath === 'direct') return words.routeTailcatDirect;
-        if (phone.tailcatPath === 'derp') return words.routeTailcatRelay;
-      }
       return tailnetRoutes[phone?.route] || words.routeTunnel;
     }
     return videoTransport === 'ws' ? words.routeWs : words.routeHttp;
@@ -786,8 +782,7 @@
   function connectionStability() {
     if (linkKind !== null || !videoTransport) return null;
     const phone = inApp ? devices.find(p => p.ip === currentIp) : null;
-    const relayed = videoTransport !== 'rtc' &&
-      (phone?.route === 'derp' || phone?.route === 'peerRelay' || phone?.tailcatPath === 'derp');
+    const relayed = videoTransport !== 'rtc' && phone?.route === 'relay';
     if (videoTransport === 'http') return { cls: 'err', label: words.stabPoor };
     if (rttMs === null) return { cls: 'ok', label: words.stabGood };
     const jitter = rttJitterMs || 0;
@@ -2789,18 +2784,16 @@
   function updateQuality() {
     if (!live()) return;
     const phone = devices.find(p => p.ip === currentIp);
-    const limitTailcat = !rtcVideoCommitted && phone?.route === 'accountless' && phone.tailcatPath !== 'direct';
-    const relay = !rtcVideoCommitted && (phone?.route === 'derp' || phone?.route === 'peerRelay');
+    const relay = !rtcVideoCommitted && phone?.route === 'relay';
     // Keep a detected weak-link cap during a temporary video fallback on the same peer.
     const limitDirect = preferH264 ? rtc?.videoLimit : undefined;
     let maxFps = 60, maxKbps = 0;
-    if (limitTailcat) { maxFps = 10; maxKbps = 500; }
-    else if (relay) { maxFps = 15; maxKbps = 1000; }
+    if (relay) { maxFps = 15; maxKbps = 1000; }
     else if (limitDirect === 'limited') { maxFps = 15; maxKbps = 800; }
     else if (limitDirect === 'recovering') { maxFps = 30; maxKbps = 1600; }
     const text = JSON.stringify({
       // Adjust the direct stream in place. Changing the preset scale would restart the encoder.
-      type: 'quality', preset: limitTailcat ? 'smooth' : qualityPreset,
+      type: 'quality', preset: qualityPreset,
       maxFps, maxKbps,
     });
     if (text === sentQuality) return;

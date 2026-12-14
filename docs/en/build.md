@@ -9,8 +9,8 @@ Run these commands from the repository root. The Go modules specify the toolchai
 
 | Target | Requirements | Build command |
 | --- | --- | --- |
-| Android Host | JDK 17, Android SDK 35, NDK 28.2.13676358, CMake 3.22.1, Go | `scripts/build-tsnet.sh`, then `host/android/gradlew -p host/android :app:assembleDebug` |
-| Android Controller | JDK 17, Android SDK 35, NDK 28.2.13676358, Go | `scripts/build-android-controller.sh debug` |
+| Android Host | JDK 17, Android SDK 35, NDK 28.2+, CMake 3.22+, Rust + Cargo, protoc | `scripts/build-easytier.sh android`, then `host/android/gradlew -p host/android :app:assembleDebug` |
+| Android Controller | JDK 17, Android SDK 35, NDK 28.2+, Go, Rust + Cargo | `scripts/build-android-controller.sh debug` |
 | macOS Controller | macOS, Xcode tools, Go | `scripts/build-macos.sh` |
 | iOS Simulator Controller | macOS, Xcode, iOS Simulator SDK, Go | `scripts/build-ios.sh simulator` |
 | iOS device Controller | macOS, Xcode, iOS SDK, Go | [Sign and install on a device](ios-install.md#sign-and-install-with-xcode-on-a-mac) |

@@ -47,28 +47,25 @@
     <string name="ui_battery_restricted">May be paused</string>
     <string name="ui_battery_footer">If remote control drops after the screen locks, set DD-Remote to Unrestricted in Android battery settings.</string>
 
-    <!-- Step 2: remote access / Tailscale -->
+    <!-- Step 2: remote access / EasyTier -->
     <string name="ui_remote_step_title">Choose how to connect</string>
-    <string name="ui_tailnet_off">Not signed in</string>
-    <string name="ui_tailnet_needs_login">Waiting for sign-in</string>
-    <string name="ui_tailnet_needs_approval">Waiting for approval</string>
-    <string name="ui_tailnet_approval_note">Ask your Tailscale network administrator to approve this Android device. It will connect automatically once approved.</string>
-    <string name="ui_tailnet_reconnecting">Reconnecting</string>
-    <string name="ui_tailnet_reconnecting_note">Signed in to Tailscale, but this Android device cannot reach Tailscale servers right now. Check your internet or proxy settings.</string>
-    <string name="ui_tailnet_tagged">Tagged device</string>
-    <string name="ui_tailnet_tagged_note">This Android device has Tailscale tags. DD-Remote only connects personal devices owned by the same user; remove the tags or sign in with a personal account.</string>
-    <string name="ui_tailnet_remote_off_note">Signed in to Tailscale, but Remote on Home is off. Turn on Remote before connecting from another device.</string>
-    <string name="ui_tailnet_signed_in">Signed in</string>
-    <string name="ui_tailnet_open_browser">Open in this device’s browser</string>
-    <string name="ui_tailnet_qr">Scan with another device</string>
-    <string name="ui_tailnet_qr_desc">Scan with another phone or tablet</string>
-    <string name="ui_tailnet_qr_help">Scan with another phone or tablet, then tap the link shown by the camera to sign in.</string>
-    <string name="ui_tailnet_browser_failed">Could not open a browser. Choose another sign-in method.</string>
-    <string name="ui_tailnet_copy">Sign in on a computer</string>
-    <string name="ui_tailnet_copy_short">Copy link</string>
-    <string name="ui_tailnet_copy_desc">Copy the link and open it on a computer</string>
-    <string name="ui_tailnet_skip">Set up later</string>
-    <string name="ui_tailnet_running_note">Connected to Tailscale. Your controller can look for this device on the same Tailscale network.</string>
+    <string name="ui_easytier_off">Off</string>
+    <string name="ui_easytier_unconfigured">Not configured</string>
+    <string name="ui_easytier_connected">Connected</string>
+    <string name="ui_easytier_connecting">Waiting for relay</string>
+    <string name="ui_easytier_skip">Set up later</string>
+    <string name="ui_easytier_running_note">Connected to EasyTier (%1$s). Controllers on the same EasyTier network can discover this device.</string>
+    <string name="ui_easytier_waiting_note">EasyTier virtual IP is ready, waiting to reach the configured peer/relay node.</string>
+    <string name="ui_easytier_remote_off_note">EasyTier is running, but Remote on Home is off. Turn on Remote before connecting from another device.</string>
+    <string name="ui_easytier_network_name">Network name</string>
+    <string name="ui_easytier_network_secret">Network secret</string>
+    <string name="ui_easytier_peers">Peer / relay nodes</string>
+    <string name="ui_easytier_peers_hint">One or more URIs separated by commas (default: China relay nodes)</string>
+    <string name="ui_easytier_generate">Generate random</string>
+    <string name="ui_easytier_save_connect">Save &amp; connect</string>
+    <string name="ui_easytier_saved">EasyTier configuration saved</string>
+    <string name="ui_easytier_invalid">Enter both a network name and network secret.</string>
+    <string name="ui_easytier_peers_count">%1$d peer(s) in mesh</string>
 
     <!-- Step 5: ready -->
     <string name="ui_ready_title">Ready to go</string>
@@ -102,7 +99,7 @@
     <string name="ui_client_app">DD-Remote app</string>
     <string name="ui_route_lan">Same Wi-Fi</string>
     <string name="ui_route_p2p">Internet direct</string>
-    <string name="ui_route_tailnet">Via Tailscale</string>
+    <string name="ui_route_easytier">Via EasyTier</string>
     <string name="ui_route_unknown">Unknown route</string>
 
     <!-- Add a device -->
@@ -142,16 +139,13 @@
     <string name="ui_group_access">Authorization</string>
     <string name="ui_group_connection">Connection</string>
     <string name="ui_network_cross_group">Across networks</string>
-    <string name="ui_settings_tailcat_off">Off</string>
-    <string name="ui_network_remote_group">Nearby access</string>
-    <string name="ui_network_error_short">Error</string>
-    <string name="ui_network_tailnet_footer">Sign in with the same Tailscale account on both devices to connect across networks.</string>
+    <string name="ui_network_easytier_footer">Configure the same EasyTier network name, secret, and peer node on both devices to connect across networks.</string>
     <string name="ui_group_addresses">Network details</string>
     <string name="ui_network_name_hint">The name other devices see in DD-Remote</string>
-    <string name="ui_network_tailnet_account">Tailscale account &amp; network</string>
-    <string name="ui_network_tailnet_account_hint">Check that your controller shows the same account and network</string>
-    <string name="ui_network_tailnet_ip">Tailscale address</string>
-    <string name="ui_network_tailnet_ip_hint">For authorized devices on your Tailscale network</string>
+    <string name="ui_network_easytier_network">EasyTier network</string>
+    <string name="ui_network_easytier_network_hint">Controllers must join the exact same EasyTier network name &amp; secret</string>
+    <string name="ui_network_easytier_ip">EasyTier virtual IP</string>
+    <string name="ui_network_easytier_ip_hint">Userspace mesh address for paired controllers</string>
     <string name="ui_follow_system">Follow system</string>
     <string name="ui_language_title">Language</string>
     <string name="ui_language_note">Stays in sync with the app language in system Settings.</string>
@@ -215,9 +209,11 @@
     <string name="ui_check_wifi_ok">Network connected</string>
     <string name="ui_check_wifi_bad">No network connection</string>
     <string name="ui_check_wifi_why">Check the network on this Android device.</string>
-    <string name="ui_check_tailnet_ok">Cross-network access ready</string>
-    <string name="ui_check_tailnet_bad">No cross-network method ready</string>
-    <string name="ui_check_tailnet_why">Use Tailscale or Tailcat across networks. On the same Wi‑Fi, you can use a local connection.</string>
+    <string name="ui_network_remote_group">Nearby access</string>
+    <string name="ui_network_error_short">Error</string>
+    <string name="ui_check_easytier_ok">Cross-network access ready</string>
+    <string name="ui_check_easytier_bad">EasyTier cross-network not ready</string>
+    <string name="ui_check_easytier_why">Enable and configure EasyTier in Connection settings for cross-network access. On the same Wi‑Fi, you can use a local connection.</string>
     <string name="ui_check_input_bad">Remote input was blocked by Android</string>
     <string name="ui_check_input_why">Check the simulated input / security debugging toggle in Developer options, then restart Wireless debugging or Shizuku.</string>
     <string name="ui_access_input_denied_title">Android blocked remote input</string>
@@ -229,7 +225,7 @@
     <string name="ui_access_input_hint">If the screen shows on your controller but taps or swipes are rejected, open Developer options and enable the simulated input / security debugging toggle (or disable permission monitoring), then restart Wireless debugging or Shizuku.</string>
     <string name="ui_faq">Common questions</string>
     <string name="ui_faq_not_found_q">The other device doesn\'t show this Android device</string>
-    <string name="ui_faq_not_found_a">Check that remote access is on. On the same Wi-Fi, enable local access. Across networks, use a Tailcat invitation, or confirm both devices show the same Tailscale account &amp; network and are online.</string>
+    <string name="ui_faq_not_found_a">Check that remote access is on. On the same Wi-Fi, enable local access. Across networks, confirm EasyTier is enabled on both devices with the same network name, secret, and reachable peer node.</string>
     <string name="ui_faq_input_denied_q">I can see the screen, but taps or swipes are blocked</string>
     <string name="ui_faq_input_denied_a">In Developer options, turn on the simulated input / security debugging toggle (or disable permission monitoring), then restart Wireless debugging or Shizuku. If input only stops while the physical screen is completely off, also set DD-Remote battery usage to Unrestricted.</string>
     <string name="ui_faq_reboot_q">It stopped working after the Android device restarted</string>
@@ -334,11 +330,11 @@
     <string name="ui_licenses_note">DD-Remote is released under Apache-2.0. These are the full licenses of the app and the open source parts it uses.</string>
     <string name="ui_privacy_intro">DD-Remote lets your own other devices use this Android device. This says what it keeps, where data goes and who can see it.</string>
     <string name="ui_privacy_s1_title">Account and data collection</string>
-    <string name="ui_privacy_s1">Local and Tailcat connections do not require an account. With Tailscale, your devices find each other on your Tailscale network. DD-Remote does not collect your screen, input, or personal data.</string>
+    <string name="ui_privacy_s1">Local and EasyTier connections do not require any cloud account. With EasyTier, devices join your self-chosen network name and secret. DD-Remote does not collect your screen, input, or personal data.</string>
     <string name="ui_privacy_s2_title">Screen and input stay between your devices</string>
     <string name="ui_privacy_s2">Screen video and input are end-to-end encrypted between the Android device and the paired controller.</string>
     <string name="ui_privacy_s3_title">Outside services it uses</string>
-    <string name="ui_privacy_s3">Tailscale helps your devices find each other and processes their network addresses. DD-Remote disables Tailscale log uploads. To set up a direct connection, the Android device asks public STUN servers (Bilibili, Cloudflare and Google) for its public address; they never see the screen or input. GitHub serves release information and update packages. You can turn off automatic checks in About.</string>
+    <string name="ui_privacy_s3">EasyTier uses your configured peer/relay nodes (default: China community relay nodes) to help devices discover each other and relay encrypted traffic when direct P2P cannot be established. To set up a direct WebRTC connection, the Android device asks public STUN servers (Bilibili, Cloudflare and Google) for its public address; they never see the screen or input. GitHub serves release information and update packages. You can turn off automatic checks in About.</string>
     <string name="ui_privacy_s4_title">What stays on this Android device</string>
     <string name="ui_privacy_s4">Paired devices, the connection log and the Wireless debugging key are stored locally. The access password verifier stays in Android credential-encrypted storage and is protected by an Android Keystore key. DD-Remote does not store the password itself or back up this data.</string>
     <string name="ui_privacy_s5_title">Permissions it uses</string>
@@ -382,7 +378,6 @@
     <string name="ui_log_leak_desc">A remote app window may have appeared on the Android device’s physical display.</string>
     <string name="ui_refused_key_mismatch">Security key verification mismatch — pairing blocked.</string>
 
-    <string name="ui_tailnet_browser_desc">Authorize directly in this device’s browser</string>
     <string name="ui_setup_notifications_title">Turn on safety notifications</string>
     <string name="ui_setup_notifications_desc">Stop remote access at any time from its notification.</string>
     <string name="ui_setup_notifications_r1_desc">Shown in the notification shade while remote access is running.</string>
@@ -434,39 +429,13 @@
     </plurals>
     <string name="lan_title">Local network</string>
     <string name="lan_scope">Pair and connect on the current Wi‑Fi. Access turns off when you leave this network.</string>
-    <string name="ui_pair_tailcat_title">Use Tailcat without signing in</string>
-    <string name="ui_pair_account_title">Sign in with Tailscale</string>
-    <string name="ui_pair_tailcat_desc">Pair across networks with a one-time invitation.</string>
-    <string name="ui_pair_account_desc">Use the same Tailscale account on both devices.</string>
-    <string name="ui_pair_account_sign_in_here">Sign in here, then use the same account in DD-Remote on the controller.</string>
-    <string name="ui_pair_account_sign_in_action">Sign in to Tailscale</string>
-    <string name="ui_pair_account_controller_hint">In DD-Remote on the controller, sign in with the same Tailscale account and select this device. Pair it the first time you connect.</string>
-    <string name="ui_pair_account_create_code">Generate pairing code</string>
-    <string name="ui_pair_account_browser_failed">Could not open a browser. Try again, or choose another sign-in method in Connection settings.</string>
-    <string name="ui_pair_tailcat_wait">Turn on Tailcat and wait for it to be ready.</string>
-    <string name="ui_pair_tailcat_invite_title">Invite a controller</string>
-    <string name="ui_pair_tailcat_invite_help">Create an invitation to scan or copy. It expires after three minutes.</string>
-    <string name="ui_pair_tailcat_create">Create one-time invitation</string>
-    <string name="ui_pair_tailcat_preparing">Creating invitation…</string>
-    <string name="ui_pair_tailcat_failed">Could not create an invitation. Try again.</string>
-    <string name="ui_pair_tailcat_expired">The invitation expired. Create a new one and try pairing again on the controller.</string>
-    <string name="ui_pair_tailcat_copy">Copy invitation code</string>
-    <string name="ui_pair_tailcat_code">Invitation code</string>
-    <string name="ui_pair_tailcat_code_help">Copy the full invitation code, then paste it on the controller.</string>
-    <string name="ui_pair_tailcat_qr_help">Choose Scan QR code on the controller and scan the code above.</string>
-    <string name="ui_pair_tailcat_wait_request">Waiting for the controller to request pairing</string>
-    <string name="ui_pair_tailcat_cancel">Cancel pairing</string>
-    <string name="ui_pair_tailcat_cancel_title">End this pairing attempt?</string>
-    <string name="ui_pair_tailcat_cancel_help">This invitation will expire immediately. To pair again, create a new invitation.</string>
-    <string name="ui_pair_tailcat_cancel_confirm">End pairing</string>
-    <string name="ui_pair_tailcat_controller">Controller requesting access</string>
-    <string name="ui_pair_tailcat_verify_title">Check the verification code</string>
-    <string name="ui_pair_tailcat_verify_code">Verification code</string>
-    <string name="ui_pair_tailcat_verify">Check that the controller shows the same code. Allow pairing only if the codes match.</string>
-    <string name="ui_pair_tailcat_approve">Codes match, allow pairing</string>
-    <string name="ui_pair_tailcat_approved_title">Pairing approved</string>
-    <string name="ui_pair_tailcat_approved">Waiting for the controller to finish pairing</string>
-    <string name="ui_pair_tailcat_complete">Controller paired</string>
+    <string name="ui_pair_easytier_title">EasyTier cross-network</string>
+    <string name="ui_pair_easytier_desc">Pair across networks with EasyTier QR code or shared config.</string>
+    <string name="ui_pair_easytier_setup_btn">Enable &amp; start EasyTier</string>
+    <string name="ui_pair_easytier_need_config">Turn on EasyTier first to generate a cross-network pairing QR code and code.</string>
+    <string name="ui_pair_easytier_copy_invite">Copy EasyTier pairing link</string>
+    <string name="ui_pair_easytier_qr_hint">Scan this QR code or copy the invite link on the controller; it includes the EasyTier network config and one-time pairing code.</string>
+    <string name="ui_pair_easytier_code_hint">If your controller is already on EasyTier network "%1$s", enter IP %2$s and the 6-digit code above, then verify the code.</string>
     <string name="ui_pair_lan_desc">Use when both devices are on the same Wi‑Fi.</string>
     <string name="ui_pair_show_qr">QR code</string>
     <string name="ui_pair_show_code">Pairing code</string>
@@ -502,14 +471,8 @@
     <string name="ui_setup_connection_skip_note">Same Wi‑Fi only? Set up cross-network access later.</string>
     <string name="ui_setup_lan_desc">Scan on the same Wi‑Fi. No login needed.</string>
     <string name="ui_setup_lan_unavailable">Connect to Wi‑Fi before enabling local access.</string>
-    <string name="ui_setup_tailscale_title">Tailscale account</string>
-    <string name="ui_setup_tailscale_desc">Use the same account on both devices.</string>
-    <string name="ui_setup_tailcat_enable">Turn on Tailcat</string>
-    <string name="ui_setup_tailcat_how">How Tailcat connects</string>
-    <string name="ui_setup_tailcat_direct">Across networks, devices find each other through a public relay (DERP), then try an encrypted direct connection.</string>
-    <string name="ui_setup_tailcat_relay">If a direct connection is unavailable, the encrypted session stays on the relay, which may limit video quality.</string>
-    <string name="ui_settings_tailcat_label">No sign-in</string>
-    <string name="ui_settings_tailcat_note">Use a one-time Tailcat invitation in Add device to pair across networks without an account.</string>
+    <string name="ui_setup_easytier_title">EasyTier mesh</string>
+    <string name="ui_setup_easytier_desc">Connect across networks via EasyTier without root or VPN.</string>
     <string name="ui_setup_password_desc">Paired devices use this password to unlock.</string>
     <string name="ui_setup_password_save">Save and continue</string>
     <string name="ui_setup_password_owner">Verify your identity to save.</string>
@@ -519,9 +482,8 @@
     <string name="ui_setup_apps_desc">Choose the apps you can open remotely.</string>
     <string name="ui_setup_access_already_running">Skip, DD-Remote is running</string>
     <string name="ui_settings_lan_label">Local network</string>
-    <string name="ui_settings_tailscale_label">Tailscale</string>
+    <string name="ui_settings_easytier_label">EasyTier</string>
     <string name="ui_setup_wireless_developer">Tap Build number seven times in About phone.</string>
-    <string name="ui_setup_tailcat_short">Pair and connect across networks with Tailcat.</string>
     <string name="ui_setup_password_min">Use 6–64 characters.</string>
     <string name="ui_setup_password_guard">Failed attempts</string>
 </resources>

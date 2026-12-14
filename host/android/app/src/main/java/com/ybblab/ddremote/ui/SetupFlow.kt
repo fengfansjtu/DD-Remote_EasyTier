@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -41,6 +42,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,8 +54,9 @@ import com.ybblab.ddremote.NotificationGate
 import com.ybblab.ddremote.R
 import com.ybblab.ddremote.RemoteApp
 import com.ybblab.ddremote.RemoteService
-import com.ybblab.ddremote.tailnet.TailnetManager
-import com.ybblab.ddremote.tailnet.TailnetState
+import com.ybblab.ddremote.easytier.EasyTierConfig
+import com.ybblab.ddremote.easytier.EasyTierManager
+import com.ybblab.ddremote.easytier.EasyTierState
 import com.ybblab.ddremote.ui.icons.RemoteIcons
 import com.ybblab.ddremote.ui.theme.AppShapes
 import com.ybblab.ddremote.ui.theme.Ink
@@ -285,27 +289,26 @@ internal fun NumberedLine(number: Int, text: String) {
     }
 }
 
-private enum class SetupConnection { LAN, TAILSCALE, TAILCAT }
+private enum class SetupConnection { LAN, EASYTIER }
 
 @Composable
 fun ConnectionSetupScreen(app: RemoteApp, onBack: () -> Unit, onNext: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<SetupConnection?>(null) }
     val lan by app.lan.state.collectAsStateWithLifecycle()
-    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
-    val accountless by app.accountless.state.collectAsStateWithLifecycle()
-    var betaEnabled by rememberSaveable { mutableStateOf(app.accountless.enabled) }
+    val easytier by app.easytier.state.collectAsStateWithLifecycle()
+    val cfg by app.easytier.config.collectAsStateWithLifecycle()
     var lanUnavailable by rememberSaveable { mutableStateOf(false) }
     val goBack = { if (selected != null) selected = null else onBack() }
     BackHandler(enabled = selected != null) { selected = null }
-    val running = tailnet.status == TailnetState.Status.RUNNING
-    val enabled = lan.enabled || running || betaEnabled
+    val running = easytier.status == EasyTierState.Status.RUNNING
+    val enabled = lan.enabled || running || app.easytier.enabled
 
     SetupScaffold(onBack = goBack, step = 2, bottomBar = {
         SetupBottomBar(
             primaryText = stringResource(when {
                 selected != null -> R.string.ui_done
                 enabled -> R.string.ui_next
-                else -> R.string.ui_tailnet_skip
+                else -> R.string.ui_easytier_skip
             }),
             filled = selected != null || enabled,
             onPrimary = { if (selected != null) selected = null else onNext() },
@@ -322,12 +325,9 @@ fun ConnectionSetupScreen(app: RemoteApp, onBack: () -> Unit, onNext: () -> Unit
                                 RemoteIcons.Wifi, { selected = SetupConnection.LAN },
                                 stringResource(if (lan.enabled) R.string.ui_setup_connection_on else R.string.ui_setup_connection_off))
                             SettingDivider()
-                            SetupOption(stringResource(R.string.accountless_title), stringResource(R.string.ui_setup_tailcat_short),
-                                RemoteIcons.Link, { selected = SetupConnection.TAILCAT },
-                                stringResource(if (betaEnabled) R.string.ui_setup_connection_on else R.string.ui_setup_connection_off))
-                            SettingDivider()
-                            SetupOption(stringResource(R.string.ui_setup_tailscale_title), stringResource(R.string.ui_setup_tailscale_desc),
-                                RemoteIcons.Globe, { selected = SetupConnection.TAILSCALE }, tailnetStatusText(tailnet, app.tailnet.enabled))
+                            SetupOption(stringResource(R.string.ui_setup_easytier_title), stringResource(R.string.ui_setup_easytier_desc),
+                                RemoteIcons.Globe, { selected = SetupConnection.EASYTIER },
+                                easyTierStatusText(easytier, app.easytier.enabled, cfg.isConfigured))
                         }
                         SetupFooter(stringResource(R.string.ui_setup_connection_skip_note))
                     }
@@ -343,50 +343,15 @@ fun ConnectionSetupScreen(app: RemoteApp, onBack: () -> Unit, onNext: () -> Unit
                         }
                         if (lanUnavailable && !lan.enabled) SetupFooter(stringResource(R.string.ui_setup_lan_unavailable), warning = true)
                     }
-                    SetupConnection.TAILSCALE -> {
-                        StepHeader(stringResource(R.string.ui_setup_tailscale_title), stringResource(R.string.ui_setup_tailscale_desc))
-                        Card {
-                            when {
-                                running -> SetupOption(
-                                    tailnetStatusText(tailnet, app.tailnet.enabled),
-                                    tailnet.accountSummary.ifEmpty { stringResource(R.string.ui_tailnet_running_note) },
-                                    RemoteIcons.Globe,
-                                )
-                                tailnet.status == TailnetState.Status.NEEDS_APPROVAL -> SetupOption(
-                                    stringResource(R.string.ui_tailnet_needs_approval),
-                                    stringResource(R.string.ui_tailnet_approval_note),
-                                    RemoteIcons.Globe,
-                                )
-                                else -> TailnetSignInChoices(app.tailnet, tailnet)
-                            }
+                    SetupConnection.EASYTIER -> {
+                        StepHeader(stringResource(R.string.ui_setup_easytier_title), stringResource(R.string.ui_setup_easytier_desc))
+                        EasyTierConfigCard(app.easytier, easytier, cfg)
+                        val note = when {
+                            running && easytier.online -> stringResource(R.string.ui_easytier_running_note, easytier.address.orEmpty())
+                            running -> stringResource(R.string.ui_easytier_waiting_note)
+                            else -> stringResource(R.string.ui_network_easytier_footer)
                         }
-                        if (running && tailnet.tagged) SetupFooter(stringResource(R.string.ui_tailnet_tagged_note), warning = true)
-                        else if (running && !tailnet.online) SetupFooter(stringResource(R.string.ui_tailnet_reconnecting_note), warning = true)
-                    }
-                    SetupConnection.TAILCAT -> {
-                        val status = when {
-                            accountless.status == TailnetState.Status.STARTING -> R.string.accountless_starting
-                            accountless.status == TailnetState.Status.ERROR || !app.accountless.available -> R.string.accountless_unavailable
-                            accountless.status == TailnetState.Status.RUNNING -> R.string.accountless_ready
-                            else -> R.string.accountless_waiting
-                        }
-                        StepHeader(stringResource(R.string.accountless_title), stringResource(R.string.accountless_note))
-                        Card {
-                            SettingRow(RemoteIcons.Link, stringResource(R.string.ui_setup_tailcat_enable)) {
-                                RemoteSwitch(betaEnabled, enabled = app.accountless.available, onCheckedChange = { enabled ->
-                                    betaEnabled = enabled
-                                    app.accountless.enabled = enabled
-                                    if (enabled && RemoteService.state == RemoteService.State.RUNNING) app.accountless.start()
-                                })
-                            }
-                        }
-                        if (betaEnabled || !app.accountless.available) SetupFooter(stringResource(status))
-                        SetupGroupTitle(stringResource(R.string.ui_setup_tailcat_how), Modifier.padding(top = 20.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // The header above already says what Tailcat is; the steps say how it connects.
-                            NumberedLine(1, stringResource(R.string.ui_setup_tailcat_direct))
-                            NumberedLine(2, stringResource(R.string.ui_setup_tailcat_relay))
-                        }
+                        SetupFooter(note, warning = running && !easytier.online)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -395,86 +360,114 @@ fun ConnectionSetupScreen(app: RemoteApp, onBack: () -> Unit, onNext: () -> Unit
     }
 }
 
-private enum class TailnetLogin(val icon: ImageVector, val title: Int, val description: Int) {
-    BROWSER(RemoteIcons.Globe, R.string.ui_tailnet_open_browser, R.string.ui_tailnet_browser_desc),
-    QR(RemoteIcons.QrCode, R.string.ui_tailnet_qr, R.string.ui_tailnet_qr_desc),
-    COMPUTER(RemoteIcons.Laptop, R.string.ui_tailnet_copy, R.string.ui_tailnet_copy_desc),
-}
-
 @Composable
-internal fun TailnetSignInChoices(manager: TailnetManager, state: TailnetState) {
+internal fun EasyTierConfigCard(
+    manager: EasyTierManager,
+    state: EasyTierState,
+    cfg: EasyTierConfig,
+) {
     val context = LocalContext.current
-    var method by rememberSaveable { mutableStateOf<TailnetLogin?>(null) }
-    var openBrowser by rememberSaveable { mutableStateOf(false) }
-    val loginUrl = state.loginUrl.takeIf { state.status == TailnetState.Status.NEEDS_LOGIN }
-    val waiting = state.status == TailnetState.Status.STARTING ||
-        (state.status == TailnetState.Status.NEEDS_LOGIN && loginUrl == null)
-
-    LaunchedEffect(loginUrl, openBrowser) {
-        if (openBrowser && loginUrl != null) {
-            openBrowser = false
-            if (!openUrl(context, loginUrl)) {
-                Toast.makeText(context, R.string.ui_tailnet_browser_failed, Toast.LENGTH_SHORT).show()
-            }
-        }
+    var netName by remember(cfg.networkName) { mutableStateOf(cfg.networkName) }
+    var netSecret by remember(cfg.networkSecret) { mutableStateOf(cfg.networkSecret) }
+    var peersText by remember(cfg.peers) {
+        mutableStateOf(cfg.peers.ifEmpty { EasyTierConfig.DEFAULT_PEERS }.joinToString(", "))
     }
+    var showSecret by remember { mutableStateOf(false) }
+    var enabled by remember(manager.enabled) { mutableStateOf(manager.enabled) }
 
-    TailnetLogin.entries.forEachIndexed { index, option ->
-        if (index > 0) InsetDivider(55.dp)
-        val selected = method == option
-        val expanded = selected && option != TailnetLogin.BROWSER && loginUrl != null
-        ListRow(
-            title = stringResource(option.title), subtitle = stringResource(option.description),
-            leading = { IconTile(option.icon) },
-            onClick = if (manager.available) ({
-                method = if (expanded) null else option
-                openBrowser = option == TailnetLogin.BROWSER
-                if (loginUrl == null && !waiting) {
-                    if (state.status == TailnetState.Status.ERROR) manager.stop()
-                    if (manager.enabled) manager.start() else manager.enabled = true
+    Card {
+        Column(Modifier.padding(bottom = 14.dp)) {
+            SettingRow(RemoteIcons.Globe, stringResource(R.string.easytier_title)) {
+                RemoteSwitch(enabled, enabled = manager.available, onCheckedChange = { checked ->
+                    enabled = checked
+                    if (checked) {
+                        val ready = if (netName.isBlank() || netSecret.isBlank()) {
+                            EasyTierConfig.generateDefault().also {
+                                netName = it.networkName
+                                netSecret = it.networkSecret
+                                peersText = it.peers.joinToString(", ")
+                            }
+                        } else {
+                            EasyTierConfig(
+                                networkName = netName,
+                                networkSecret = netSecret,
+                                peers = EasyTierConfig.parsePeers(peersText).ifEmpty { EasyTierConfig.DEFAULT_PEERS },
+                            )
+                        }
+                        manager.updateConfig(ready, enableAndStart = true)
+                    } else {
+                        manager.enabled = false
+                    }
+                })
+            }
+            InsetDivider(14.dp)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = netName,
+                    onValueChange = { netName = it.take(64) },
+                    label = { Text(stringResource(R.string.ui_easytier_network_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = netSecret,
+                    onValueChange = { netSecret = it.take(64) },
+                    label = { Text(stringResource(R.string.ui_easytier_network_secret)) },
+                    singleLine = true,
+                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showSecret = !showSecret }) {
+                            Text(stringResource(if (showSecret) R.string.ui_password_hide else R.string.ui_password_show))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = peersText,
+                    onValueChange = { peersText = it.take(512) },
+                    label = { Text(stringResource(R.string.ui_easytier_peers)) },
+                    supportingText = { Text(stringResource(R.string.ui_easytier_peers_hint)) },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        val gen = EasyTierConfig.generateDefault()
+                        netName = gen.networkName
+                        netSecret = gen.networkSecret
+                    }) {
+                        Text(stringResource(R.string.ui_easytier_generate))
+                    }
+                    Spacer(Modifier.weight(1f))
                 }
-            }) else null,
-        ) {
-            when {
-                selected && waiting -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ink.primary)
-                expanded -> Icon(RemoteIcons.ChevronUp, null, Modifier.size(16.dp), tint = Ink.secondary)
-                manager.available -> Chevron()
-            }
-        }
-        if (expanded) {
-            if (option == TailnetLogin.QR) TailnetQrLink(loginUrl)
-            else Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
-                SecondaryButton(stringResource(R.string.ui_tailnet_copy_short), icon = RemoteIcons.Link) {
-                    copy(context, loginUrl, R.string.tailnet_link_copied, sensitive = true)
-                }
+                PrimaryActionButton(
+                    text = stringResource(R.string.ui_easytier_save_connect),
+                    enabled = manager.available,
+                    onClick = {
+                        if (netName.isBlank() || netSecret.isBlank()) {
+                            Toast.makeText(context, R.string.ui_easytier_invalid, Toast.LENGTH_SHORT).show()
+                            return@PrimaryActionButton
+                        }
+                        enabled = true
+                        manager.updateConfig(
+                            EasyTierConfig(
+                                networkName = netName,
+                                networkSecret = netSecret,
+                                peers = EasyTierConfig.parsePeers(peersText).ifEmpty { EasyTierConfig.DEFAULT_PEERS },
+                            ),
+                            enableAndStart = true,
+                        )
+                        Toast.makeText(context, R.string.ui_easytier_saved, Toast.LENGTH_SHORT).show()
+                    },
+                )
             }
         }
     }
-    if (state.status == TailnetState.Status.ERROR || state.status == TailnetState.Status.UNAVAILABLE) {
-        Box(Modifier.padding(bottom = 10.dp)) {
-            GroupFooter(tailnetStatusText(state, manager.enabled), warning = true)
-        }
-    }
-}
-
-@Composable
-private fun TailnetQrLink(loginUrl: String) {
-    key(loginUrl) {
-        val bitmap by produceState<android.graphics.Bitmap?>(null) {
-            value = withContext(Dispatchers.Default) { generateQrBitmap(loginUrl) }
-        }
-        Column(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val image = bitmap
-            if (image == null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Surface(shape = AppShapes.Control, color = Color.White, border = BorderStroke(0.5.dp, Ink.cardBorder)) {
-                Image(image.asImageBitmap(), stringResource(R.string.ui_tailnet_qr), Modifier.padding(10.dp).size(176.dp))
-            }
-            Text(stringResource(R.string.ui_tailnet_qr_help), style = MaterialTheme.typography.bodySmall,
-                color = Ink.secondary, textAlign = TextAlign.Center)
-        }
+    if (state.status == EasyTierState.Status.ERROR || state.status == EasyTierState.Status.UNAVAILABLE) {
+        GroupFooter(easyTierStatusText(state, manager.enabled, cfg.isConfigured), warning = true)
     }
 }
 
@@ -538,18 +531,20 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
 }
 
 @Composable
-internal fun tailnetStatusText(state: TailnetState, enabled: Boolean): String = when (state.status) {
-    TailnetState.Status.UNAVAILABLE -> stringResource(R.string.tailnet_unavailable)
-    TailnetState.Status.OFF -> stringResource(if (enabled) R.string.tailnet_starting else R.string.ui_tailnet_off)
-    TailnetState.Status.STARTING -> stringResource(R.string.tailnet_starting)
-    TailnetState.Status.NEEDS_LOGIN -> stringResource(R.string.ui_tailnet_needs_login)
-    TailnetState.Status.NEEDS_APPROVAL -> stringResource(R.string.ui_tailnet_needs_approval)
-    TailnetState.Status.RUNNING -> when {
-        state.tagged -> stringResource(R.string.ui_tailnet_tagged)
-        !state.online -> stringResource(R.string.ui_tailnet_reconnecting)
-        else -> stringResource(R.string.ui_tailnet_signed_in)
+internal fun easyTierStatusText(state: EasyTierState, enabled: Boolean, configured: Boolean): String = when (state.status) {
+    EasyTierState.Status.UNAVAILABLE -> stringResource(R.string.easytier_unavailable)
+    EasyTierState.Status.OFF -> stringResource(when {
+        !configured -> R.string.ui_easytier_unconfigured
+        enabled -> R.string.easytier_starting
+        else -> R.string.ui_easytier_off
+    })
+    EasyTierState.Status.STARTING -> stringResource(R.string.easytier_starting)
+    EasyTierState.Status.RUNNING -> if (state.online) {
+        stringResource(R.string.ui_easytier_connected)
+    } else {
+        stringResource(R.string.ui_easytier_connecting)
     }
-    TailnetState.Status.ERROR -> stringResource(R.string.tailnet_error, state.message)
+    EasyTierState.Status.ERROR -> stringResource(R.string.easytier_error, state.message)
 }
 
 /**

@@ -47,12 +47,6 @@ func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) 
 	if target != nil {
 		return ps.setRoute(anchor, p, target)
 	}
-	if accountlessPrefix.Contains(anchor) {
-		_, target, err := phoneTarget(address)
-		if err == nil {
-			return ps.setRoute(anchor, p, target)
-		}
-	}
 	return "", false
 }
 
@@ -69,17 +63,18 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 	phones := ps.hub.phonesLocked()
 	ps.hub.mu.Unlock()
 	if connecting {
-		// A paired address can answer before LAN discovery or before Tailscale publishes a peer list.
+		// A paired address can answer before LAN discovery or before EasyTier publishes a peer list.
 		for ip, pin := range pins {
 			if pin != expected || slices.ContainsFunc(phones, func(p phone) bool { return p.IP == ip }) {
 				continue
 			}
 			addr, _ := netip.ParseAddr(ip)
 			p := phone{IP: ip}
-			if lanAddress(addr) {
+			if ps.easytier != nil && ps.easytier.OwnsIP(addr) {
+				p.Route = "direct"
+				p.TailnetPeer = true
+			} else if lanAddress(addr) {
 				p.Route = "lan"
-			} else if accountlessPrefix.Contains(addr) {
-				p.Route = "accountless"
 			}
 			phones = append(phones, p)
 		}
@@ -87,6 +82,7 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 	// Discovery can expire while a session over the same Wi-Fi still works.
 	// Probe the current LAN address before switching away from it.
 	if addr, err := netip.ParseAddr(current); !connecting && err == nil && lanAddress(addr) &&
+		(ps.easytier == nil || !ps.easytier.OwnsIP(addr)) &&
 		!slices.ContainsFunc(phones, func(p phone) bool { return p.IP == current && p.Online && p.Route == "lan" }) {
 		phones = append(phones, phone{IP: current, Online: true, Route: "lan"})
 	}
@@ -123,10 +119,10 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 		token = ps.tokens.get(expected)
 	}
 	for _, phone := range phones {
-		if !phone.Online && phone.Route != "accountless" && (!connecting || pins[phone.IP] != expected) {
+		if !phone.Online && (!connecting || pins[phone.IP] != expected) {
 			continue
 		}
-		if !connecting && accountlessPrefix.Contains(anchor) && phone.Route != "lan" {
+		if !connecting && anchor.IsValid() && ps.easytier != nil && ps.easytier.OwnsIP(anchor) && phone.Route != "lan" {
 			continue
 		}
 		if known := pins[phone.IP]; known != "" && known != expected {

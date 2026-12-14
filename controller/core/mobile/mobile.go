@@ -42,7 +42,7 @@ func (k keys) Delete(account string) error           { return k.host.DeleteKey(a
 
 // Start starts the core with its state in dir and returns the address of its pages. A core already running is
 // stopped first. platform is "android", "ios" or "ipados"; name, model and osName describe this device to phones.
-func Start(dir, version, licensesDir, updatesDir, name, platform, model, osName string, host Host) (string, error) {
+func Start(dir, helperPath, version, licensesDir, updatesDir, name, platform, model, osName string, host Host) (string, error) {
 	if host == nil {
 		return "", errors.New("no host")
 	}
@@ -50,6 +50,7 @@ func Start(dir, version, licensesDir, updatesDir, name, platform, model, osName 
 	prepare(dir)
 	c, err := core.Start(core.Options{
 		Dir:         dir,
+		HelperPath:  helperPath,
 		Version:     version,
 		LicensesDir: licensesDir,
 		UpdatesDir:  updatesDir,

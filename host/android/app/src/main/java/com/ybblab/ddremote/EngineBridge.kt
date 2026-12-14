@@ -181,6 +181,6 @@ class EngineBridge(private val context: Context) {
     companion object {
         private const val MAX_FRAME = 512 * 1024
         private const val MAX_AUDIO_PACKET = 16 * 1024
-        private const val ACTION = "com.ybblab.ddremote.action.ENGINE_READY"
+        private const val ACTION = "${BuildConfig.APPLICATION_ID}.action.ENGINE_READY"
     }
 }

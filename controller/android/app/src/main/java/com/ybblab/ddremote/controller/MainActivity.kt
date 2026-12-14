@@ -188,13 +188,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCore() {
-        val dir = File(noBackupFilesDir, "tailnet")
+        val dir = File(noBackupFilesDir, "easytier")
+        val helper = File(applicationInfo.nativeLibraryDir, "libeasytier.so").absolutePath
         val licenses = File(filesDir, "licenses")
         runWorker {
             val result = runCatching {
                 copyLicenses(licenses)
                 network.publish()
-                Ddcore.start(dir.path, versionName(), licenses.path, apkInstaller.directory.path, deviceName(), "android", deviceModel(), "Android ${Build.VERSION.RELEASE}", host)
+                Ddcore.start(dir.path, helper, versionName(), licenses.path, apkInstaller.directory.path, deviceName(), "android", deviceModel(), "Android ${Build.VERSION.RELEASE}", host)
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -276,7 +277,7 @@ class MainActivity : AppCompatActivity() {
             val path = runCatching { URI(url.toString()).normalize().path }.getOrNull().orEmpty()
             return path == "/ybblab/DD-Remote" || path.startsWith("/ybblab/DD-Remote/")
         }
-        return host == "login.tailscale.com" || host.endsWith(".tailscale.com")
+        return false
     }
 
     private inner class Client : WebViewClient() {

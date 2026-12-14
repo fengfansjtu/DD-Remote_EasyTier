@@ -35,8 +35,10 @@ local.properties
 *.log
 /dist/
 
-# Embedded Tailscale helper, built by scripts/build-tsnet.sh
-/host/android/app/src/main/jniLibs/*/libtsnet.so
+# Embedded EasyTier helper, built by scripts/build-easytier.sh
+/easytier-helper/target/
+/host/android/app/src/main/jniLibs/*/libeasytier.so
+/controller/android/app/src/main/jniLibs/*/libeasytier.so
 /controller/core/shell/ui.css
 /controller/core/shell/logo.svg
 

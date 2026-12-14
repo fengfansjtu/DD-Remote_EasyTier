@@ -81,13 +81,13 @@
           <div class="card pair-group">
             <button id="pair-cat" type="button" class="row pair-action">
               <span class="tile pair-tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13a4 4 0 0 0 6 .5l3-3A4 4 0 0 0 13.3 5l-1.7 1.7m2.4 4.3a4 4 0 0 0-6-.5l-3 3A4 4 0 0 0 10.7 19l1.7-1.7"/></svg></span>
-              <span class="text"><span class="t-body" data-t="pairCatTitle">Use Tailcat without signing in</span><span class="t-small" data-t="pairCatHint">Pair across networks with a one-time invitation</span></span>
+              <span class="text"><span class="t-body" data-t="pairCatTitle">Pair with EasyTier invite</span><span class="t-small" data-t="pairCatHint">Scan QR or paste an invite link to join &amp; pair</span></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
             </button>
             <button id="pair-account" type="button" class="row pair-action">
               <span class="tile pair-tile" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></span>
-              <span class="text"><span class="t-body" data-t="pairAccountTitle">Sign in with Tailscale</span><span class="t-small" data-t="pairAccountHint">Sign in to the same account on both devices</span></span>
-              <span id="pair-account-badge" class="badge ok" data-t="pairSignedInBadge" hidden>Signed in</span>
+              <span class="text"><span class="t-body" data-t="pairAccountTitle">EasyTier mesh network</span><span class="t-small" data-t="pairAccountHint">Configure the same network name and secret on both devices</span></span>
+              <span id="pair-account-badge" class="badge ok" data-t="pairSignedInBadge" hidden>Connected</span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
             </button>
           </div>
@@ -153,8 +153,8 @@
 
         <form id="pair-cat-form" class="pair-flow" hidden>
           <div class="card pair-card pair-flow-body">
-            <p class="pair-card-hint" data-t="pairCatPasteHint">Paste the full invitation from the Android device.</p>
-            <textarea id="pair-cat-invite" class="pair-input pair-textarea" rows="4" maxlength="2400" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Tailcat invitation" data-t-aria="pairCatInvite" data-t-placeholder="pairCatInvite" placeholder="Tailcat invitation"></textarea>
+            <p class="pair-card-hint" data-t="pairCatPasteHint">Paste the EasyTier invitation link from the Android device.</p>
+            <textarea id="pair-cat-invite" class="pair-input pair-textarea" rows="4" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="EasyTier invitation" data-t-aria="pairCatInvite" data-t-placeholder="pairCatInvite" placeholder="ddremote://easytier?..."></textarea>
             <p id="pair-cat-code-status" class="method-message" role="status"></p>
           </div>
           <button id="pair-cat-submit" class="btn primary" type="submit" data-t="pairSubmit" disabled>Pair</button>
@@ -166,7 +166,7 @@
           <span id="pair-cat-spinner-tile" class="tile lg" aria-hidden="true"><span class="spinner"></span></span>
           <span id="pair-cat-shield-tile" class="tile ok lg" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z"/><path d="m9.5 12 1.8 1.8 3.5-3.6"/></svg></span>
           <span id="pair-cat-error-tile" class="tile err lg" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg></span>
-          <span id="pair-cat-wait-pill" class="status-pill" role="status" hidden><span class="spinner pair-mini-spinner" aria-hidden="true"></span><span data-t="pairCatWaitBadge">Waiting for Android approval</span></span>
+          <span id="pair-cat-wait-pill" class="status-pill" role="status" hidden><span class="spinner pair-mini-spinner" aria-hidden="true"></span><span data-t="pairCatWaitBadge">Connecting &amp; pairing</span></span>
           <div id="pair-cat-code-panel" class="info-panel pair-code-panel" hidden>
             <div class="info-item">
               <span class="info-label" data-t="pairCatVerifyCode">Verification code</span>
@@ -187,13 +187,20 @@
             <span id="tail-tile" class="tile pair-tile" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></span>
             <span id="tail-pill" class="status-pill"><span id="tail-dot" class="live-dot"></span><span id="tail-status"></span></span>
           </div>
-          <h3 id="tail-heading" class="t-large" data-t="pairAccountSetupTitle">Sign in to Tailscale</h3>
+          <h3 id="tail-heading" class="t-large" data-t="pairAccountSetupTitle">EasyTier mesh network</h3>
           <p id="tail-detail" class="t-small muted" role="status"></p>
-          <div class="pair-actions">
-            <button id="open-login" class="btn primary" type="button" data-t="signinOpen" hidden>Sign in to Tailscale</button>
-            <button id="error-retry" class="btn primary" type="button" data-t="retry" hidden>Try again</button>
-            <button id="account-done" class="btn secondary" type="button" data-t="pairAccountDone" hidden>Back to My devices</button>
-          </div>
+          <form id="et-config-form" class="pair-flow" style="width:100%;margin-top:8px">
+            <input id="et-network-name" class="pair-input" autocomplete="off" autocapitalize="off" spellcheck="false" required data-t-aria="etNetworkName" data-t-placeholder="etNetworkName" placeholder="Network name">
+            <input id="et-network-secret" class="pair-input" type="password" autocomplete="off" data-t-aria="etNetworkSecret" data-t-placeholder="etNetworkSecret" placeholder="Network secret">
+            <input id="et-peers" class="pair-input" autocomplete="off" autocapitalize="off" spellcheck="false" data-t-aria="etPeers" data-t-placeholder="etPeers" placeholder="Peer server (default: tcp://183.230.36.171:11010,...)">
+            <p id="et-config-status" class="method-message" role="status"></p>
+            <div class="pair-actions">
+              <button id="et-save-btn" class="btn primary" type="submit" data-t="etConnect">Save &amp; Connect</button>
+              <button id="et-disconnect-btn" class="btn secondary" type="button" data-t="etDisconnect" hidden>Disconnect</button>
+              <button id="error-retry" class="btn secondary" type="button" data-t="retry" hidden>Try again</button>
+              <button id="account-done" class="btn secondary" type="button" data-t="pairAccountDone" hidden>Back to My devices</button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -291,8 +298,8 @@
         <div class="card">
           <div id="pref-account-row" class="row" hidden>
             <span class="tile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.3-3.3 4-5 7-5s5.7 1.7 7 5"/></svg></span>
-            <span class="text"><span class="t-body">Tailscale</span><span id="pref-account-name" class="t-small"></span></span>
-            <button id="sign-out" class="btn-text danger-text" type="button" data-t="signOut">Sign out</button>
+            <span class="text"><span class="t-body">EasyTier</span><span id="pref-account-name" class="t-small"></span></span>
+            <button id="sign-out" class="btn-text danger-text" type="button" data-t="signOut">Reset network</button>
           </div>
           <button id="open-security" class="row" type="button">
             <span class="tile"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z"/><path d="m9.5 12 1.8 1.8 3.5-3.6"/></svg></span>
@@ -359,7 +366,7 @@
           </div>
           <div class="info-item">
             <span class="info-label" data-t="secTransportLabel">Transport</span>
-            <span class="info-value" data-t="secTransportVal">Private Tailscale mesh · Zero public ports</span>
+            <span class="info-value" data-t="secTransportVal">Encrypted local &amp; EasyTier mesh · Zero public ports</span>
           </div>
         </div>
       </section>
@@ -419,8 +426,8 @@
         <div class="info-panel">
           <div class="info-item">
             <span class="info-label" data-t="secTransportLabel">Transport</span>
-            <span class="info-value" data-t="secTransportVal">Private Tailscale mesh · Zero public ports</span>
-            <span class="info-hint" data-t="secTransportHint">All connections travel through your private Tailscale network and upgrade automatically to direct encrypted paths when possible.</span>
+            <span class="info-value" data-t="secTransportVal">Encrypted local &amp; EasyTier mesh · Zero public ports</span>
+            <span class="info-hint" data-t="secTransportHint">Reachable local Wi-Fi takes priority. Across networks, traffic flows over your EasyTier mesh in pure userspace (no root, no VPN) and establishes direct P2P paths when possible.</span>
           </div>
           <div class="info-item">
             <span class="info-label" data-t="secPinLabel">Identity pinning</span>
@@ -430,7 +437,7 @@
           <div class="info-item">
             <span class="info-label" data-t="secStorageLabel">Local credentials</span>
             <span class="info-value" data-t="secStorageVal">Owner-only local directory (0600)</span>
-            <span class="info-hint" data-t="secStorageHint">Pairing tokens and keys stay on this computer only and are wiped automatically when you sign out of Tailscale.</span>
+            <span class="info-hint" data-t="secStorageHint">EasyTier settings, pairing tokens and keys are encrypted in this computer's local directory and wiped when reset.</span>
           </div>
         </div>
       </section>
@@ -471,10 +478,10 @@
       <section class="pgroup">
         <p class="t-small privacy-intro" data-t="privIntro">DD-Remote lets your devices control your own Android device. Here is what stays local, where traffic goes, and who can see it.</p>
         <div class="info-panel privacy-list">
-          <div class="info-item"><span class="info-value" data-t="priv1Title">Account and data collection</span><span class="info-hint" data-t="priv1Body">DD-Remote uses your Tailscale account to connect your devices. DD-Remote does not collect your screen, input or personal data.</span></div>
+          <div class="info-item"><span class="info-value" data-t="priv1Title">Account and data collection</span><span class="info-hint" data-t="priv1Body">DD-Remote needs no third-party account. Across networks it connects your own devices using your EasyTier network name and secret. DD-Remote does not collect your screen, input or personal data.</span></div>
           <div class="info-item"><span class="info-value" data-t="priv2Title">End-to-end encrypted between your devices</span><span class="info-hint" data-t="priv2Body">Screen video and input are end-to-end encrypted between the Android device and the paired controller.</span></div>
-          <div class="info-item"><span class="info-value" data-t="priv3Title">External network services used</span><span class="info-hint" data-t="priv3Body">Tailscale connects your devices and processes their network addresses. Public STUN servers may be used to establish an encrypted direct connection.</span></div>
-          <div class="info-item"><span class="info-value" data-t="priv4Title">Stored on this computer</span><span class="info-hint" data-t="priv4Body">Tailscale state, per-device TLS key pins, and pairing tokens stay in your user Application Support folder (0700/0600). Signing out deletes them immediately.</span></div>
+          <div class="info-item"><span class="info-value" data-t="priv3Title">External network services used</span><span class="info-hint" data-t="priv3Body">EasyTier uses your configured peer node (or public EasyTier discovery) and STUN servers to help establish encrypted direct connections. Relay nodes see only encrypted traffic.</span></div>
+          <div class="info-item"><span class="info-value" data-t="priv4Title">Stored on this computer</span><span class="info-hint" data-t="priv4Body">Encrypted EasyTier settings, per-device TLS key pins, and pairing tokens stay in your local state folder (0700/0600).</span></div>
         </div>
       </section>
     </div>
@@ -503,8 +510,7 @@
         <div id="dial-why" class="card why" hidden>
           <div id="dial-why-remote" class="row no-tile"><span class="text"><span class="t-body" data-t="why1">Is Remote turned on in the Android device's Home screen?</span></span></div>
           <div class="row no-tile"><span class="text"><span class="t-body" data-t="why2">Is the Android device online?</span></span></div>
-          <div id="dial-why-tail" class="row no-tile"><span class="text"><span class="t-body" data-t="why3">Is it signed in to the same Tailscale account?</span></span></div>
-          <div id="dial-why-accountless" class="row no-tile" hidden><span class="text"><span class="t-body" data-t="whyTailcat">Does the Android device still have No sign-in (Tailcat) turned on, and can both devices reach the public relay?</span></span></div>
+          <div id="dial-why-tail" class="row no-tile"><span class="text"><span class="t-body" data-t="why3">Are both devices joined to the same EasyTier network name and secret?</span></span></div>
           <div class="row no-tile"><span class="text"><span class="t-body" data-t="whyBattery">Is DD-Remote set to Unrestricted battery use on the Android device? Power saving can cut it off while the device is idle.</span></span></div>
           <div id="dial-why-lan" class="row no-tile" hidden><span class="text"><span class="t-body" data-t="whyLan">Are both devices on the same Wi-Fi, with Local network enabled on the Android device?</span></span></div>
         </div>

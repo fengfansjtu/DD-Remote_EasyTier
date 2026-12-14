@@ -57,7 +57,7 @@ internal fun AboutScreen(
     onOpenLicenses: () -> Unit,
 ) {
     val context = LocalContext.current
-    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
+    val easytier by app.easytier.state.collectAsStateWithLifecycle()
     val icon = remember {
         runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }.getOrNull()
     }
@@ -96,7 +96,7 @@ internal fun AboutScreen(
             }
 
             GroupTitle(stringResource(R.string.ui_group_this_phone))
-            val name = phoneName(context, tailnet)
+            val name = phoneName(context, easytier)
             InfoPanel {
                 InfoSpecItem(
                     label = stringResource(R.string.ui_phone_name),

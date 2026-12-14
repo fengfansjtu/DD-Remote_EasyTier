@@ -1,0 +1,412 @@
+// SPDX-FileCopyrightText: 2026 ybblab
+// SPDX-License-Identifier: Apache-2.0
+
+package com.ybblab.ddremote.easytier
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import com.ybblab.ddremote.vault.KeystoreVault
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.SecureRandom
+import kotlin.concurrent.thread
+
+data class EasyTierConfig(
+    val networkName: String = "",
+    val networkSecret: String = "",
+    val peers: List<String> = DEFAULT_PEERS,
+    val ipv4: String = "",
+) {
+    val isConfigured: Boolean
+        get() = networkName.isNotBlank() && networkSecret.isNotBlank()
+
+    companion object {
+        val DEFAULT_PEERS = listOf(
+            "tcp://183.230.36.171:11010",
+            "tcp://et1.fuis.top:11010",
+            "tcp://easytier.weiai.org.cn:11010",
+            "wss://bja-etpbc.teleseon.cn",
+        )
+        private val RETIRED_PEERS = setOf(
+            "tcp://public.easytier.cn:11010",
+            "tcp://public.easytier.top:11010",
+        )
+
+        fun parsePeers(raw: String): List<String> = raw
+            .split(',', '\n', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !RETIRED_PEERS.contains(it.lowercase()) }
+            .distinct()
+
+        fun generateDefault(): EasyTierConfig {
+            val rnd = SecureRandom()
+            val netChars = "abcdefghijklmnopqrstuvwxyz0123456789"
+            val secChars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+            val suffix = buildString {
+                repeat(8) { append(netChars[rnd.nextInt(netChars.length)]) }
+            }
+            val secret = buildString {
+                repeat(20) { append(secChars[rnd.nextInt(secChars.length)]) }
+            }
+            return EasyTierConfig(
+                networkName = "dd-$suffix",
+                networkSecret = secret,
+                peers = DEFAULT_PEERS,
+            )
+        }
+    }
+}
+
+/** What the embedded EasyTier userspace node is doing, as the app shows it. */
+data class EasyTierState(
+    val status: Status = Status.OFF,
+    val addresses: List<String> = emptyList(),
+    val hostname: String = "",
+    val networkName: String = "",
+    val online: Boolean = false,
+    val peerCount: Int = 0,
+    val message: String = "",
+) {
+    enum class Status { OFF, UNAVAILABLE, STARTING, RUNNING, ERROR }
+
+    val address: String? get() = addresses.firstOrNull()
+}
+
+internal fun EasyTierState.after(line: String, configuredNetwork: String): EasyTierState {
+    val event = runCatching { JSONObject(line) }.getOrNull() ?: return this
+    return when (event.optString("type")) {
+        "state" -> when (event.optString("state")) {
+            "Starting" -> if (status == EasyTierState.Status.RUNNING) this else copy(
+                status = EasyTierState.Status.STARTING,
+                networkName = configuredNetwork,
+                message = "",
+            )
+            else -> this
+        }
+        "up" -> {
+            val ips = event.optJSONArray("ips")
+            copy(
+                status = EasyTierState.Status.RUNNING,
+                addresses = List(ips?.length() ?: 0) { ips!!.getString(it) },
+                hostname = event.optString("hostname").trim(),
+                networkName = event.optString("networkName").trim().ifEmpty { configuredNetwork },
+                online = event.optBoolean("online", false),
+                peerCount = event.optInt("peerCount", 0),
+                message = "",
+            )
+        }
+        "status" -> {
+            if (status != EasyTierState.Status.RUNNING) return this
+            val ips = event.optJSONArray("ips")
+            copy(
+                addresses = if (ips != null) List(ips.length()) { ips.getString(it) } else addresses,
+                hostname = event.optString("hostname").trim().ifEmpty { hostname },
+                networkName = event.optString("networkName").trim().ifEmpty { networkName },
+                online = event.optBoolean("online", online),
+                peerCount = event.optInt("peerCount", peerCount),
+            )
+        }
+        "error" -> copy(status = EasyTierState.Status.ERROR, message = event.optString("message").take(200))
+        else -> this
+    }
+}
+
+/**
+ * Runs EasyTier inside the app in pure userspace (`no_tun = true`, smoltcp data-plane): no VPN permission,
+ * no root required. The native helper joins the configured EasyTier mesh and forwards port 47820 to this
+ * app's loopback HTTPS server using the 48-byte bridge preamble.
+ */
+class EasyTierManager(
+    private val context: Context,
+    private val bridgeSecret: ByteArray,
+) {
+    private val prefs = context.getSharedPreferences("remote_settings", Context.MODE_PRIVATE)
+    private val secretVault by lazy { KeystoreVault(File(context.noBackupFilesDir, "vault"), SECRET_VAULT_NAME) }
+    private val helper get() = File(context.applicationInfo.nativeLibraryDir, "libeasytier.so")
+    private val _state = MutableStateFlow(
+        EasyTierState(if (helper.canExecute()) EasyTierState.Status.OFF else EasyTierState.Status.UNAVAILABLE)
+    )
+    val state: StateFlow<EasyTierState> = _state.asStateFlow()
+    private val _config = MutableStateFlow(loadConfig())
+    val config: StateFlow<EasyTierConfig> = _config.asStateFlow()
+
+    @Volatile private var process: Process? = null
+    @Volatile private var wanted = false
+    @Volatile private var currentLocalServer = "127.0.0.1:47820"
+    private var nextStartAt = 0L
+
+    var enabled: Boolean
+        get() = prefs.getBoolean(KEY_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+            if (!value) stop() else start(currentLocalServer)
+        }
+
+    val available: Boolean get() = helper.canExecute()
+
+    private fun loadConfig(): EasyTierConfig {
+        val net = prefs.getString(KEY_NETWORK_NAME, "").orEmpty().trim()
+        val peersRaw = prefs.getString(KEY_PEERS, "").orEmpty()
+        val parsedPeers = EasyTierConfig.parsePeers(peersRaw)
+        val peers = parsedPeers.ifEmpty { EasyTierConfig.DEFAULT_PEERS }
+        if (parsedPeers.isEmpty() && peersRaw.isNotBlank()) {
+            prefs.edit().putString(KEY_PEERS, peers.joinToString(",")).apply()
+        }
+        val ipv4 = prefs.getString(KEY_IPV4, "").orEmpty().trim()
+        val secret = prefs.getString(KEY_NETWORK_SECRET_SEALED, null)
+            ?.let { runCatching { secretVault.openText(it) }.getOrNull() }
+            .orEmpty()
+        return EasyTierConfig(networkName = net, networkSecret = secret, peers = peers, ipv4 = ipv4)
+    }
+
+    @Synchronized
+    fun ensureDefaultConfig(): EasyTierConfig {
+        val current = _config.value
+        if (current.isConfigured) return current
+        val generated = EasyTierConfig.generateDefault()
+        saveConfig(generated, startIfEnabled = false)
+        return generated
+    }
+
+    @Synchronized
+    fun updateConfig(newConfig: EasyTierConfig, enableAndStart: Boolean = enabled) {
+        saveConfig(newConfig, startIfEnabled = enableAndStart)
+    }
+
+    @Synchronized
+    private fun saveConfig(newConfig: EasyTierConfig, startIfEnabled: Boolean) {
+        val cleaned = EasyTierConfig(
+            networkName = newConfig.networkName.trim(),
+            networkSecret = newConfig.networkSecret.trim(),
+            peers = EasyTierConfig.parsePeers(newConfig.peers.joinToString(",")).ifEmpty { EasyTierConfig.DEFAULT_PEERS },
+            ipv4 = newConfig.ipv4.trim(),
+        )
+        val sealedSecret = if (cleaned.networkSecret.isNotEmpty()) {
+            runCatching { secretVault.sealText(cleaned.networkSecret) }.getOrDefault("")
+        } else ""
+        prefs.edit()
+            .putString(KEY_NETWORK_NAME, cleaned.networkName)
+            .putString(KEY_PEERS, cleaned.peers.joinToString(","))
+            .putString(KEY_IPV4, cleaned.ipv4)
+            .putString(KEY_NETWORK_SECRET_SEALED, sealedSecret)
+            .apply()
+        _config.value = cleaned
+
+        if (startIfEnabled) {
+            prefs.edit().putBoolean(KEY_ENABLED, true).apply()
+            restartProcess()
+        } else if (enabled && process != null) {
+            restartProcess()
+        }
+    }
+
+    @Synchronized
+    fun resetConfig() {
+        wanted = false
+        prefs.edit()
+            .putBoolean(KEY_ENABLED, false)
+            .remove(KEY_NETWORK_NAME)
+            .remove(KEY_PEERS)
+            .remove(KEY_IPV4)
+            .remove(KEY_NETWORK_SECRET_SEALED)
+            .apply()
+        _config.value = EasyTierConfig()
+        stop()
+    }
+
+    @Synchronized
+    private fun restartProcess() {
+        val old = process
+        process = null
+        if (old != null) terminateProcess(old)
+        nextStartAt = 0L
+        start(currentLocalServer)
+    }
+
+    @Synchronized
+    fun start(localServer: String = "127.0.0.1:47820") {
+        currentLocalServer = localServer
+        if (!available) {
+            _state.value = EasyTierState(EasyTierState.Status.UNAVAILABLE)
+            return
+        }
+        if (!enabled || process?.isAlive == true) return
+        val cfg = _config.value
+        if (!cfg.isConfigured) {
+            _state.value = EasyTierState(EasyTierState.Status.OFF)
+            return
+        }
+
+        wanted = true
+        nextStartAt = SystemClock.elapsedRealtime() + RESTART_DELAY_MS
+        _state.value = EasyTierState(EasyTierState.Status.STARTING, networkName = cfg.networkName)
+
+        val child = try {
+            ProcessBuilder(
+                helper.absolutePath,
+                "--mode", "host",
+                "--hostname", deviceName(),
+                "--forward", localServer,
+                "--port", "47820",
+            ).redirectError(File("/dev/null")).start()
+        } catch (error: Exception) {
+            Log.w(TAG, "could not start EasyTier helper", error)
+            _state.value = EasyTierState(EasyTierState.Status.ERROR, networkName = cfg.networkName, message = error.javaClass.simpleName)
+            return
+        }
+        process = child
+
+        val initPayload = JSONObject()
+            .put("cmd", "init")
+            .put("secret", bridgeSecret.hex())
+            .put("networkName", cfg.networkName)
+            .put("networkSecret", cfg.networkSecret)
+            .put("peers", JSONArray(cfg.peers))
+            .put("ipv4", cfg.ipv4)
+            .toString()
+        tellHelper(initPayload)
+        watchNetwork()
+
+        thread(name = "easytier-reader", isDaemon = true) {
+            try {
+                child.inputStream.bufferedReader().forEachLine { line ->
+                    synchronized(this) {
+                        if (process !== child) return@forEachLine
+                        _state.value = _state.value.after(line, cfg.networkName)
+                    }
+                }
+            } catch (error: Exception) {
+                if (process === child) Log.w(TAG, "could not read from EasyTier helper", error)
+            }
+            synchronized(this) {
+                if (process !== child) return@thread
+                child.destroy()
+                process = null
+                nextStartAt = SystemClock.elapsedRealtime() + RESTART_DELAY_MS
+                _state.value = if (wanted && enabled) {
+                    EasyTierState(EasyTierState.Status.ERROR, networkName = cfg.networkName, message = "stopped")
+                } else {
+                    EasyTierState(EasyTierState.Status.OFF, networkName = cfg.networkName)
+                }
+            }
+            if (wanted && enabled) {
+                Thread.sleep(RESTART_DELAY_MS)
+                maintainConnection(currentLocalServer)
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun maintainConnection(localServer: String = "127.0.0.1:47820") {
+        if (wanted && enabled && _config.value.isConfigured && process?.isAlive != true &&
+            SystemClock.elapsedRealtime() >= nextStartAt
+        ) {
+            start(localServer)
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        wanted = false
+        unwatchNetwork()
+        val child = process ?: run {
+            _state.value = EasyTierState(
+                status = if (available) EasyTierState.Status.OFF else EasyTierState.Status.UNAVAILABLE,
+                networkName = _config.value.networkName,
+            )
+            return
+        }
+        process = null
+        terminateProcess(child)
+        _state.value = EasyTierState(EasyTierState.Status.OFF, networkName = _config.value.networkName)
+    }
+
+    fun networkMayHaveChanged() {
+        if (process?.isAlive == true) {
+            tellHelper(JSONObject().put("cmd", "refresh").toString())
+        }
+    }
+
+    private fun terminateProcess(child: Process) {
+        runCatching {
+            child.outputStream.write("{\"cmd\":\"stop\"}\n".toByteArray())
+            child.outputStream.flush()
+        }
+        runCatching { child.outputStream.close() }
+        runCatching { child.destroy() }
+        thread(name = "easytier-reap", isDaemon = true) {
+            if (runCatching { !child.waitFor(1_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
+                runCatching { child.destroyForcibly() }
+            }
+        }
+    }
+
+    private fun tellHelper(line: String) {
+        val child = process ?: return
+        synchronized(child) {
+            runCatching {
+                child.outputStream.write((line + "\n").toByteArray())
+                child.outputStream.flush()
+            }
+        }
+    }
+
+    @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun watchNetwork() {
+        if (networkCallback != null) return
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var lastNetwork: Network? = null
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                val switched = lastNetwork != network
+                lastNetwork = network
+                if (switched) networkMayHaveChanged()
+            }
+
+            override fun onLost(network: Network) {
+                if (lastNetwork == network) {
+                    lastNetwork = null
+                    networkMayHaveChanged()
+                }
+            }
+        }
+        if (runCatching { connectivity.registerDefaultNetworkCallback(callback) }.isSuccess) {
+            networkCallback = callback
+        }
+    }
+
+    private fun unwatchNetwork() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+    }
+
+    private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun deviceName(): String {
+        val model = Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(30)
+        return if (model.isEmpty()) "dd-remote-phone" else "dd-remote-$model"
+    }
+
+    private companion object {
+        const val TAG = "RemoteEasyTier"
+        const val SECRET_VAULT_NAME = "easytier-secret"
+        const val KEY_ENABLED = "easytier_enabled"
+        const val KEY_NETWORK_NAME = "easytier_network_name"
+        const val KEY_NETWORK_SECRET_SEALED = "easytier_network_secret_sealed"
+        const val KEY_PEERS = "easytier_peers"
+        const val KEY_IPV4 = "easytier_ipv4"
+        const val RESTART_DELAY_MS = 5_000L
+    }
+}

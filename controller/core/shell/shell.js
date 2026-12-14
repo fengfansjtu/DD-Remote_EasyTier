@@ -15,51 +15,50 @@
       emptyTitle: '还没有设备', emptyBody: '在 Android 设备上安装 DD远程 并开启远程控制，然后在这里添加。',
       devicesSummary: (online, total) => online === total ? `${total} 台设备在线` : `${online} 台在线，共 ${total} 台`,
       pairNearbyTitle: '局域网连接', pairNearbyHint: '两台设备连接同一 Wi‑Fi',
-      pairCrossGroup: '跨网连接', pairCatTitle: '使用 Tailcat 免登录', pairAccountTitle: '使用 Tailscale 账号登录',
-      pairCatHint: '通过一次性邀请跨网配对',
+      pairCrossGroup: '跨网连接', pairCatTitle: '通过 EasyTier 邀请配对', pairAccountTitle: 'EasyTier 网络设置',
+      pairCatHint: '扫码或粘贴邀请链接自动组网并配对',
       pairChoiceFoot: '在 Android 设备上打开 DD远程 › 添加设备，选择相同的连接方式。',
-      pairSignedInBadge: '已登录',
+      pairSignedInBadge: '已连接',
       pairMethodTabs: '配对方式',
-      pairCatPaste: '粘贴邀请码',
-      pairCatInvite: 'Tailcat 邀请码', pairCatPasteHint: '粘贴 Android 设备上生成的完整邀请码。',
-      pairCatCodeInvalid: '请粘贴完整的长邀请码。',
-      pairCatConnectingTitle: '正在连接', pairCatConnecting: '正在联系 Android 设备…',
-      pairCatWaitingTitle: '确认配对', pairCatVerifyCode: '配对校验码',
-      pairCatWaiting: '核对两端的校验码。确认一致后，在被控端点「一致，允许配对」。',
-      pairCatWaitBadge: '等待 Android 设备确认',
+      pairCatPaste: '粘贴邀请链接',
+      pairCatInvite: 'EasyTier 邀请链接（ddremote://easytier?...）', pairCatPasteHint: '粘贴 Android 设备上生成的完整邀请链接。',
+      pairCatCodeInvalid: '请粘贴有效的 EasyTier 邀请链接（ddremote://easytier?...）。',
+      pairCatConnectingTitle: '正在加入并配对', pairCatConnecting: '正在加入 EasyTier 网络并连接 Android 设备…',
+      pairCatWaitBadge: '正在通过 EasyTier 连接并配对',
       pairCatCancel: '取消配对',
       pairCatRetry: '返回重试',
       pairCatFailedTitle: '未完成配对',
-      pairCatInvalid: '邀请码无效、已失效或已取消。请在 Android 设备上生成新邀请。',
-      pairCatMismatch: '设备身份校验失败，请确认邀请码来自你要连接的 Android 设备。',
-      pairCatFailed: '暂时无法完成配对，请重试。',
-      pairAccountReady: '在 Android 设备上开启远程控制并登录同一 Tailscale 账号，设备会自动出现在「我的设备」。',
-      pairAccountReadyWithAccount: account => `当前账号：${account}。请确认 Android 设备已开启远程控制，且在「连接方式」里显示相同的 Tailscale 账号和网络。`,
-      pairAccountHint: '两端登录同一账号自动发现设备',
-      pairAccountSetupTitle: '登录 Tailscale 账号',
-      pairAccountSignedTitle: '已连接 Tailscale',
+      pairCatInvalid: '邀请链接无效或格式有误，请在 Android 设备上重新生成。',
+      pairCatMismatch: '设备身份校验失败，请确认邀请链接来自你要连接的 Android 设备。',
+      pairCatFailed: '无法加入 EasyTier 网络或配对超时，请检查网络与节点设置后重试。',
+      pairAccountReady: '在 Android 设备上开启 EasyTier 并加入相同网络名称与密钥，设备会自动出现在「我的设备」。',
+      pairAccountReadyWithAccount: account => `已加入网络：${account}。请确认 Android 设备已开启远程控制并加入同一 EasyTier 网络。`,
+      pairAccountHint: '配置相同的网络名称与密钥自动发现设备',
+      pairAccountSetupTitle: 'EasyTier 虚拟网络',
+      pairAccountSignedTitle: '已连接 EasyTier',
       pairAccountDone: '返回我的设备',
-      tailReconnecting: '正在重连',
-      tailReconnectingTitle: 'Tailscale 暂时连不上服务器',
+      etNetworkName: '网络名称（networkName）',
+      etNetworkSecret: '网络密钥（networkSecret）',
+      etNetworkSecretKeep: '网络密钥（已保存，留空保持不变）',
+      etPeers: '节点服务器（多个用逗号分隔）',
+      etConnect: '保存并连接',
+      etDisconnect: '断开 EasyTier',
+      etConfigSaved: '正在连接 EasyTier 网络…',
+      etConfigFailed: '请填写网络名称与网络密钥后重试。',
+      tailReconnecting: '等待对端',
+      tailReconnectingTitle: 'EasyTier 正在同步节点',
       tailReconnectingDetail: account => account
-        ? `当前账号：${account}。已登录但暂时无法连接 Tailscale 服务器，设备列表可能无法更新。请检查网络或代理设置。`
-        : '已登录但暂时无法连接 Tailscale 服务器，设备列表可能无法更新。请检查网络或代理设置。',
+        ? `当前网络：${account}。已加入虚拟网络，正在等待发现对端或连接公共节点，请确认网络与节点地址可达。`
+        : '已加入虚拟网络，正在等待发现对端或连接公共节点。',
       tailReconnectingAccount: account => account ? `正在重连 · ${account}` : '正在重连',
-      tailTagged: '设备已打标签',
-      tailTaggedDetail: account => account
-        ? `当前账号：${account}。这台控制端在 Tailscale 中带有标签（Tag），DD远程 仅允许同一用户的个人设备互通，请移除标签或使用个人账号重新登录。`
-        : '这台控制端在 Tailscale 中带有标签（Tag），DD远程 仅允许同一用户的个人设备互通，请移除标签或使用个人账号重新登录。',
-      tailFilteredDetail: (account, n) => account
-        ? `当前账号：${account}。当前网络中有 ${n} 台 DD远程 设备，但它们属于其他 Tailscale 用户、共享设备或带有标签。请确认两端登录同一个 Tailscale 个人账号（不同登录方式如 Google 与 GitHub 即使邮箱相同也会生成不同网络）。`
-        : `当前网络中有 ${n} 台 DD远程 设备，但它们属于其他 Tailscale 用户、共享设备或带有标签。请确认两端登录同一个 Tailscale 个人账号。`,
-      tailnetPeerOffline: 'Tailscale 离线 · 请在 Android 设备开启远程控制',
-      emptySignedInBody: account => `已登录 Tailscale（${account}）。请确认 Android 设备已开启远程控制，并在「连接方式」里核对两端的 Tailscale 账号与网络是否一致。`,
+      tailnetPeerOffline: 'EasyTier 离线 · 请在 Android 设备开启远程控制',
+      emptySignedInBody: account => `已加入 EasyTier 网络（${account}）。请确认 Android 设备已开启远程控制并加入了相同网络，或者点「添加设备」配对。`,
       emptyTailOffline: account => account
-        ? `已登录 Tailscale（${account}），但当前连不上 Tailscale 服务器。请检查网络或代理设置，或改用局域网 / Tailcat 连接。`
-        : '已登录 Tailscale，但当前连不上 Tailscale 服务器。请检查网络或代理设置，或改用局域网 / Tailcat 连接。',
+        ? `EasyTier（${account}）正在连接节点，请检查网络或节点服务器地址，或改用同一 Wi‑Fi 连接。`
+        : 'EasyTier 正在连接节点，请检查网络或节点服务器地址，或改用同一 Wi‑Fi 连接。',
       pairScanHelp: '扫描或选取 Android 设备上的配对二维码',
       pairScanFootLan: '请确保两台设备连接同一 Wi‑Fi，且 Android 设备已开启局域网连接。',
-      pairScanFootCat: '扫码后请在 Android 设备上核对校验码并允许配对。',
+      pairScanFootCat: '扫码后将自动配置 EasyTier 网络并完成安全校验与配对。',
       lanScan: '扫描二维码',
       lanCamera: '打开摄像头', lanImage: '从图片识别',
       lanCameraOpening: '正在打开摄像头…',
@@ -69,8 +68,8 @@
       lanQrInvalid: '没有识别到配对二维码，请重试。',
       lanPairing: '正在核验 Android 设备并配对…',
       lanPairFailed: '配对失败。请确认两端连着同一 Wi‑Fi，并扫描 Android 设备上最新的配对二维码。',
-      accountlessTitle: 'Tailcat（免登录）',
-      accountlessRelayHint: '请确认被控端仍开启 Tailcat，而且两端能访问公共中继。',
+      accountlessTitle: 'EasyTier 跨网连接',
+      accountlessRelayHint: '请确认被控端已开启 EasyTier 且两端能访问节点服务器。',
       pairCodeEntry: '输入配对码',
       pairCode: '6 位配对码', pairCodeHint: '输入 Android 设备上显示的 6 位数字', pairSubmit: '配对',
       pairVerifyTitle: '核对设备', pairVerifyLabel: '安全校验码', pairChecking: '正在读取设备校验码…',
@@ -82,8 +81,8 @@
       pairKeyMismatch: '设备的校验码已变化，请返回重新核对。',
       pairPhoneMissing: '暂时找不到所选设备，请检查 Wi‑Fi 和 Android 设备的局域网连接。',
       pairCodeFailed: '配对失败。请确认 Android 设备屏幕上的配对码仍然有效。',
-      tailStarting: '正在连接', tailStartingDetail: '正在连接 Tailscale…',
-      tailStartingHint: seconds => `已等待 ${seconds} 秒。请确认这台设备可以访问互联网。`,
+      tailStarting: '正在连接', tailStartingDetail: '正在启动 EasyTier 用户态组网…',
+      tailStartingHint: seconds => `已等待 ${seconds} 秒。请确认这台设备可以访问网络或已填写可达的节点地址。`,
       settings: '设置', back: '返回', close: '关闭', done: '完成', copy: '复制', copied: '已复制', copyFailed: '复制失败',
       auto: '跟随系统',
       language: '语言', langFoot: '同步应用到菜单栏、设备列表与远程控制画面。',
@@ -112,28 +111,23 @@
       aboutVersion: v => v ? `版本 ${v}` : '',
       aboutThisDevice: '当前控制端', aboutDeviceName: '名称', aboutDeviceModel: '型号', aboutDeviceOs: '系统',
       website: '官方网站', sourceCode: '开源代码', privacyTitle: '隐私政策', licensesTitle: '开源许可',
-      tailSignedOut: '未登录', tailWaiting: '等待授权', tailFailed: '连接失败',
-      tailApproval: '等待设备审批',
-      tailApprovalDetail: '请让 Tailscale 网络管理员审批这台控制端。审批通过后，设备列表会自动更新。',
-      tailSetup: '两端登录同一个 Tailscale 账号，并在 Android 上开启远程控制。',
-      signinOpen: '登录 Tailscale',
-      signinWait: '在浏览器完成授权后，回到 DD远程。',
+      tailSignedOut: '未配置', tailFailed: '连接失败',
+      tailSetup: '设置与 Android 设备相同的 EasyTier 网络名称和密钥（纯用户态运行，无需 Root 或 VPN）。',
       connect: '连接',
       phonesTitle: '我的设备', discoveredTitle: '新发现的 Android 设备',
-      newlyFound: '新发现', lastOnline: '上次在线', lastSignedIn: '上次已登录',
+      newlyFound: '新发现', lastOnline: '上次在线', lastSignedIn: '上次已连接',
       refreshDevices: '刷新设备', pullToRefresh: '松手刷新', refreshingDevices: '正在刷新…',
       refreshedDevices: '已更新', refreshDevicesFailed: '暂无法刷新', refreshSyncTimeout: '同步超时，请重试',
-      online: '在线', routes: { accountless: 'Tailcat（免登录）', lan: '同一 Wi‑Fi', direct: '经 Tailscale · 直连', derp: '经 Tailscale · 中转', peerRelay: '经 Tailscale · 中转' },
+      online: '在线', routes: { lan: '同一 Wi‑Fi', direct: '经 EasyTier · 直连', relay: '经 EasyTier · 中继' },
       checkingDevice: '正在确认状态…', unconfirmedDevice: '暂未确认在线', last: '上次使用',
-      errorTitle: 'Tailscale 无法启动', signOut: '退出登录',
-      signOutAsk: '退出 Tailscale 登录？这台设备会清除本地身份、已信任的安全校验码和配对令牌，之后可换账号重新登录。',
-      signedIn: n => n ? `已登录 · ${n}` : '已登录',
+      errorTitle: 'EasyTier 无法启动', signOut: '重置网络',
+      signOutAsk: '重置网络与配对记录？这台设备会清除 EasyTier 配置、已信任的安全校验码和配对令牌，之后可重新配置。',
+      signedIn: n => n ? `已连接 · ${n}` : '已连接',
       dialing: n => `正在连接 ${n}`, dialFailed: n => `暂时连不上 ${n}`,
       attempt: n => n > 1 ? `第 ${n} 次尝试` : '',
       autoRetry: '正在自动重试',
-      why1: 'Android 设备首页的远程控制打开了吗？', why2: 'Android 设备联网了吗？', why3: '登录的是同一个 Tailscale 账号吗？',
+      why1: 'Android 设备首页的远程控制打开了吗？', why2: 'Android 设备联网了吗？', why3: '两端加入了同一个 EasyTier 网络名称和密钥吗？',
       whyLan: '两端连接的是同一 Wi‑Fi，且 Android 设备已开启局域网连接吗？',
-      whyTailcat: 'Android 设备上的免登录（Tailcat）还开着吗？两端都能访问公共中继吗？',
       whyBattery: 'Android 设备上的 DD远程 电池用量设为「不受限制」了吗？省电策略会在设备闲置时断开它。',
       retry: '重试', backToList: '返回设备列表', cancel: '取消',
       pinAlertBar: '安全校验提示',
@@ -148,12 +142,12 @@
       pinFirstHint: '请打开 Android 设备上的 DD远程 › 添加设备（或设置 › 关于 › 高级信息），确认“安全校验码”与上方完全一致。',
       pinFirstCancel: '取消并返回', pinFirstTrust: '已核对一致，信任并连接',
       secPostureTitle: '客户端安全保护',
-      secTransportLabel: '传输通道', secTransportVal: '局域网、Tailcat 和 Tailscale 加密连接',
-      secTransportHint: '配对后优先使用可达的局域网。跨网可使用已通过邀请配对的 Tailcat，或在两端登录同一个 Tailscale 账号。',
+      secTransportLabel: '传输通道', secTransportVal: '局域网与 EasyTier 加密虚拟网',
+      secTransportHint: '配对后优先使用可达的局域网。跨网通过纯用户态 EasyTier 组网（无需 Root 或 VPN），并在两端条件允许时自动建立点对点加密直连。',
       secPinLabel: '身份校验', secPinVal: '每台 Android 设备单独核对安全校验码',
       secPinHint: '第一次连接前要核对安全校验码，配对时与它绑定；之后如果它意外变化，DD远程 会立即拦截并提醒你重新核对。',
       secStorageLabel: '本地凭据', secStorageVal: '加密保存在这台设备上',
-      secStorageHint: '配对令牌和信任记录只保存在这台设备上，移除信任或退出 Tailscale 登录时彻底清除。',
+      secStorageHint: 'EasyTier 网络配置、配对令牌和信任记录均加密保存在这台设备上，移除信任或重置网络时彻底清除。',
       secPinsTitle: '已信任的 Android 设备', secPinsCount: n => `${n} 台`, secPinsNone: '无',
       secPinsEmpty: '还没有已信任的 Android 设备。第一次核对安全校验码并信任后，会记录在这里。',
       secPinsFoot: '移除信任会同时清除这台 Android 设备的安全校验码记录和配对令牌，下次连接要重新核对并配对。',
@@ -164,10 +158,10 @@
       scReload: '刷新页面', scClipboard: '复制 / 粘贴 / 全选（映射到 Android 设备）',
       scFoot: '控制 Android 设备时，点击左下角的延迟胶囊可直接打开连接状态与线路详情。',
       privIntro: 'DD远程 让你用自己的设备控制自己的 Android 设备。以下是本地保存的内容与数据流向说明。',
-      priv1Title: '账号与数据收集', priv1Body: '局域网和 Tailcat 免登录方式无需账号。使用 Tailscale 账号时，两端登录同一账号。DD远程 不收集你的画面、操作或个人信息。',
+      priv1Title: '网络与数据收集', priv1Body: '无需第三方账号。跨网连接时通过你自定的 EasyTier 网络名称与密钥发现设备；同一 Wi‑Fi 下可直连。DD远程 不收集你的画面、操作或个人信息。',
       priv2Title: '设备间端到端加密传输', priv2Body: '画面和操作在 Android 设备与已配对的控制端之间端到端加密传输。',
-      priv3Title: '用到的外部网络服务', priv3Body: '跨网连接使用 Tailscale 服务或公共中继来让设备相互找到，服务会处理网络地址。建立直连时，会向公共 STUN 服务器（哔哩哔哩、Cloudflare、Google）查询公网地址，它们看不到画面和操作。应用会从 GitHub 读取发行信息和下载更新包。你可以在「关于」关闭自动检查。',
-      priv4Title: '保存在这台设备上的内容', priv4Body: 'Tailscale 登录状态、已信任的安全校验码和配对令牌加密保存在这台设备上；移除信任或退出 Tailscale 登录后立即删除。',
+      priv3Title: '用到的外部网络服务', priv3Body: '跨网连接使用 EasyTier 公共节点或你自建的中继服务器来协助打洞与加密转发，节点无法解密端到端会话内容。应用会从 GitHub 读取发行信息和下载更新包，可在「关于」关闭自动检查。',
+      priv4Title: '保存在这台设备上的内容', priv4Body: 'EasyTier 配置、已信任的安全校验码和配对令牌加密保存在这台设备上；移除信任或重置网络后立即删除。',
       licensesEmpty: '开源许可证文件随应用一起附带。',
       licensesFoot: 'DD远程 以 Apache-2.0 许可证开源发布。',
       pinChanged: '这台 Android 设备的安全校验码已变化，已阻止连接且未发送任何数据。'
@@ -178,51 +172,50 @@
       emptyTitle: 'No devices yet', emptyBody: 'Install DD-Remote on your Android device and turn on Remote, then add it here.',
       devicesSummary: (online, total) => online === total ? `${total} ${total === 1 ? 'device' : 'devices'} online` : `${online} of ${total} online`,
       pairNearbyTitle: 'Local network', pairNearbyHint: 'Both devices are on the same Wi-Fi',
-      pairCrossGroup: 'Across networks', pairCatTitle: 'Use Tailcat without signing in', pairAccountTitle: 'Sign in with Tailscale',
-      pairCatHint: 'Pair across networks with a one-time invitation',
+      pairCrossGroup: 'Across networks', pairCatTitle: 'Pair via EasyTier invite', pairAccountTitle: 'EasyTier mesh network',
+      pairCatHint: 'Scan QR or paste an invite link to join & pair',
       pairChoiceFoot: 'Open DD-Remote › Add a device on your Android device and choose the same method.',
-      pairSignedInBadge: 'Signed in',
+      pairSignedInBadge: 'Connected',
       pairMethodTabs: 'Pairing method',
-      pairCatPaste: 'Paste invitation',
-      pairCatInvite: 'Tailcat invitation', pairCatPasteHint: 'Paste the full invitation from the Android device.',
-      pairCatCodeInvalid: 'Paste the full invitation code.',
-      pairCatConnectingTitle: 'Connecting', pairCatConnecting: 'Contacting the Android device…',
-      pairCatWaitingTitle: 'Confirm pairing', pairCatVerifyCode: 'Verification code',
-      pairCatWaiting: 'Check that the codes match, then tap Codes match, allow pairing on Android.',
-      pairCatWaitBadge: 'Waiting for Android approval',
+      pairCatPaste: 'Paste invite link',
+      pairCatInvite: 'EasyTier invite (ddremote://easytier?...)', pairCatPasteHint: 'Paste the full EasyTier invite link from the Android device.',
+      pairCatCodeInvalid: 'Paste a valid EasyTier invite link (ddremote://easytier?...)',
+      pairCatConnectingTitle: 'Joining & pairing', pairCatConnecting: 'Joining the EasyTier mesh and pairing with Android…',
+      pairCatWaitBadge: 'Connecting & pairing via EasyTier',
       pairCatCancel: 'Cancel pairing',
       pairCatRetry: 'Try again',
       pairCatFailedTitle: 'Pairing incomplete',
-      pairCatInvalid: 'The invitation is invalid, expired or canceled. Create a new one on Android.',
+      pairCatInvalid: 'The invitation link is invalid. Create a new one on Android.',
       pairCatMismatch: 'Device verification failed. Check that the invitation came from the intended Android device.',
-      pairCatFailed: 'Pairing could not be completed. Try again.',
-      pairAccountReady: 'On Android, turn on remote control and sign in to the same Tailscale account. The device will appear in My devices.',
-      pairAccountReadyWithAccount: account => `Signed in as ${account}. Check that Remote is on and Android shows the same Tailscale account and tailnet under Connection.`,
-      pairAccountHint: 'Sign in to the same account on both devices',
-      pairAccountSetupTitle: 'Sign in to Tailscale',
-      pairAccountSignedTitle: 'Connected to Tailscale',
+      pairCatFailed: 'Could not join EasyTier or pair in time. Check your network and try again.',
+      pairAccountReady: 'Join the same EasyTier network name and secret on Android and turn on Remote. The device will appear in My devices.',
+      pairAccountReadyWithAccount: account => `Joined network: ${account}. Check that Remote is on and Android joined the same EasyTier network.`,
+      pairAccountHint: 'Configure matching network name and secret on both devices',
+      pairAccountSetupTitle: 'EasyTier mesh network',
+      pairAccountSignedTitle: 'Connected to EasyTier',
       pairAccountDone: 'Back to My devices',
-      tailReconnecting: 'Reconnecting',
-      tailReconnectingTitle: 'Can’t reach Tailscale yet',
+      etNetworkName: 'Network name (networkName)',
+      etNetworkSecret: 'Network secret (networkSecret)',
+      etNetworkSecretKeep: 'Network secret (saved — leave blank to keep)',
+      etPeers: 'Peer servers (comma-separated)',
+      etConnect: 'Save & Connect',
+      etDisconnect: 'Disconnect',
+      etConfigSaved: 'Connecting to EasyTier mesh…',
+      etConfigFailed: 'Enter both network name and secret, then try again.',
+      tailReconnecting: 'Syncing peers',
+      tailReconnectingTitle: 'Waiting for EasyTier peers',
       tailReconnectingDetail: account => account
-        ? `Signed in as ${account}, but this device cannot reach Tailscale servers right now. Check your internet or proxy settings.`
-        : 'Signed in, but this device cannot reach Tailscale servers right now. Check your internet or proxy settings.',
+        ? `Network: ${account}. Joined virtual mesh; waiting for peer connections or relay reachability.`
+        : 'Joined virtual mesh; waiting for peer connections or relay reachability.',
       tailReconnectingAccount: account => account ? `Reconnecting · ${account}` : 'Reconnecting',
-      tailTagged: 'Tagged device',
-      tailTaggedDetail: account => account
-        ? `Signed in as ${account}. This controller has Tailscale tags; DD-Remote only connects personal devices owned by the same user. Remove the tags or sign in with a personal account.`
-        : 'This controller has Tailscale tags; DD-Remote only connects personal devices owned by the same user. Remove the tags or sign in with a personal account.',
-      tailFilteredDetail: (account, n) => account
-        ? `Signed in as ${account}. Found ${n} DD-Remote ${n === 1 ? 'device' : 'devices'} on this tailnet owned by another user, shared in, or tagged. Make sure both ends use the exact same Tailscale login provider and account.`
-        : `Found ${n} DD-Remote ${n === 1 ? 'device' : 'devices'} on this tailnet owned by another user, shared in, or tagged. Make sure both ends use the exact same Tailscale login provider and account.`,
-      tailnetPeerOffline: 'Offline on Tailscale · turn on Remote on Android',
-      emptySignedInBody: account => `Signed in to Tailscale (${account}). Check that Remote is on and both devices show the same Tailscale account and tailnet under Connection.`,
+      tailnetPeerOffline: 'Offline on EasyTier · turn on Remote on Android',
+      emptySignedInBody: account => `Joined EasyTier (${account}). Turn on Remote on Android with the same network name & secret, or tap Add device.`,
       emptyTailOffline: account => account
-        ? `Signed in to Tailscale (${account}), but Tailscale servers are currently unreachable. Check your internet or proxy settings, or use Local network / Tailcat.`
-        : 'Signed in to Tailscale, but Tailscale servers are currently unreachable. Check your internet or proxy settings, or use Local network / Tailcat.',
+        ? `EasyTier (${account}) is connecting to peer servers. Check your internet or peer address, or use Local network.`
+        : 'EasyTier is connecting to peer servers. Check your internet or peer address, or use Local network.',
       pairScanHelp: 'Scan or choose the pairing QR code on Android',
       pairScanFootLan: 'Make sure both devices are on the same Wi-Fi with Local network enabled on Android.',
-      pairScanFootCat: 'After scanning, confirm the verification code on your Android device.',
+      pairScanFootCat: 'Scanning joins the EasyTier network and completes key-verified pairing automatically.',
       lanScan: 'Scan QR code',
       lanCamera: 'Open camera', lanImage: 'Choose a QR image',
       lanCameraOpening: 'Opening camera…',
@@ -232,8 +225,8 @@
       lanQrInvalid: 'Could not read a pairing QR code. Try again.',
       lanPairing: 'Verifying and pairing with the Android device…',
       lanPairFailed: 'Pairing failed. Check that both devices are on the same Wi-Fi and scan the latest QR code on Android.',
-      accountlessTitle: 'Tailcat (no sign-in)',
-      accountlessRelayHint: 'Check that Tailcat is enabled on the Android device and both devices can reach the public relay.',
+      accountlessTitle: 'EasyTier mesh',
+      accountlessRelayHint: 'Check that EasyTier is enabled on the Android device and both devices can reach the peer server.',
       pairCodeEntry: 'Enter pairing code',
       pairCode: '6-digit pairing code', pairCodeHint: 'Enter the 6 digits shown on Android', pairSubmit: 'Pair',
       pairVerifyTitle: 'Verify device', pairVerifyLabel: 'Verification code', pairChecking: 'Reading the device verification code…',
@@ -245,8 +238,8 @@
       pairKeyMismatch: 'The device verification code changed. Go back and check it again.',
       pairPhoneMissing: 'The selected device is unavailable. Check Wi-Fi and local access on Android.',
       pairCodeFailed: 'Pairing failed. Check that the code on Android is still valid.',
-      tailStarting: 'Connecting', tailStartingDetail: 'Connecting to Tailscale…',
-      tailStartingHint: seconds => `Waiting for ${seconds}s. Check this device’s internet connection.`,
+      tailStarting: 'Connecting', tailStartingDetail: 'Starting userspace EasyTier mesh…',
+      tailStartingHint: seconds => `Waiting for ${seconds}s. Check this device’s internet or peer server settings.`,
       settings: 'Settings', back: 'Back', close: 'Close', done: 'Done', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed',
       auto: 'Follow system',
       language: 'Language', langFoot: 'Syncs across the menu bar, device list, and remote screen controls.',
@@ -275,28 +268,23 @@
       aboutVersion: v => v ? `Version ${v}` : '',
       aboutThisDevice: 'This controller', aboutDeviceName: 'Name', aboutDeviceModel: 'Model', aboutDeviceOs: 'System',
       website: 'Website', sourceCode: 'Source code', privacyTitle: 'Privacy policy', licensesTitle: 'Open-source licenses',
-      tailSignedOut: 'Not signed in', tailWaiting: 'Waiting for authorization', tailFailed: 'Connection failed',
-      tailApproval: 'Device approval pending',
-      tailApprovalDetail: 'Ask your Tailscale network administrator to approve this controller. The device list updates automatically after approval.',
-      tailSetup: 'Sign in to the same Tailscale account on both devices and turn on remote control on Android.',
-      signinOpen: 'Sign in to Tailscale',
-      signinWait: 'Waiting for authorization in your browser. Return to DD-Remote when it finishes.',
+      tailSignedOut: 'Not configured', tailFailed: 'Connection failed',
+      tailSetup: 'Configure the same EasyTier network name and secret as your Android device (userspace mesh — no root or VPN needed).',
       connect: 'Connect',
       phonesTitle: 'My devices', discoveredTitle: 'Discovered Android devices',
-      newlyFound: 'Newly found', lastOnline: 'Previously online', lastSignedIn: 'Previously signed in',
+      newlyFound: 'Newly found', lastOnline: 'Previously online', lastSignedIn: 'Previously connected',
       refreshDevices: 'Refresh devices', pullToRefresh: 'Release to refresh', refreshingDevices: 'Refreshing…',
       refreshedDevices: 'Updated', refreshDevicesFailed: 'Could not refresh', refreshSyncTimeout: 'Sync timed out. Try again.',
-      online: 'Online', routes: { accountless: 'Tailcat (no sign-in)', lan: 'Same Wi‑Fi', direct: 'Via Tailscale · direct', derp: 'Via Tailscale · relay', peerRelay: 'Via Tailscale · relay' },
+      online: 'Online', routes: { lan: 'Same Wi-Fi', direct: 'Via EasyTier · direct', relay: 'Via EasyTier · relay' },
       checkingDevice: 'Checking status…', unconfirmedDevice: 'Online status unconfirmed', last: 'Last used',
-      errorTitle: 'Tailscale could not start', signOut: 'Sign out',
-      signOutAsk: 'Sign out of Tailscale? This device clears its local identity, trusted verification codes and pairing tokens so you can sign in with another account.',
-      signedIn: n => n ? `Signed in · ${n}` : 'Signed in',
+      errorTitle: 'EasyTier could not start', signOut: 'Reset network',
+      signOutAsk: 'Reset EasyTier and clear pairing records? This clears EasyTier configuration, trusted verification codes and pairing tokens on this device.',
+      signedIn: n => n ? `Connected · ${n}` : 'Connected',
       dialing: n => `Connecting to ${n}`, dialFailed: n => `Can't reach ${n} yet`,
       attempt: n => n > 1 ? `Attempt ${n}` : '',
       autoRetry: 'Retrying automatically',
-      why1: "Is Remote turned on in the Android device's Home screen?", why2: 'Is the Android device online?', why3: 'Is it signed in to the same Tailscale account?',
+      why1: "Is Remote turned on in the Android device's Home screen?", why2: 'Is the Android device online?', why3: 'Are both devices joined to the same EasyTier network name and secret?',
       whyLan: 'Are both devices on the same Wi-Fi, with Local network enabled on the Android device?',
-      whyTailcat: 'Does the Android device still have No sign-in (Tailcat) turned on, and can both devices reach the public relay?',
       whyBattery: 'Is DD-Remote set to Unrestricted battery use on the Android device? Power saving can cut it off while the device is idle.',
       retry: 'Try again', backToList: 'Back to device list', cancel: 'Cancel',
       pinAlertBar: 'Security check',
@@ -311,12 +299,12 @@
       pinFirstHint: 'On your Android device, open DD-Remote › Add a device (or Settings › About › Advanced) and confirm that the verification code matches.',
       pinFirstCancel: 'Cancel and go back', pinFirstTrust: 'I verified it — trust and connect',
       secPostureTitle: 'Client security',
-      secTransportLabel: 'Transport', secTransportVal: 'Encrypted local, Tailcat and Tailscale connections',
-      secTransportHint: 'A reachable local network takes priority. Away from it, use Tailcat after pairing with an invitation, or sign in with the same Tailscale account on both devices.',
+      secTransportLabel: 'Transport', secTransportVal: 'Encrypted local & EasyTier mesh',
+      secTransportHint: 'A reachable local network takes priority. Away from it, userspace EasyTier connects your devices without root or VPN and establishes direct P2P paths when possible.',
       secPinLabel: 'Identity check', secPinVal: 'A verification code for each Android device',
       secPinHint: 'You check the verification code before the first connection, and pairing is bound to it. If it changes unexpectedly, DD-Remote blocks the connection before sending any data and asks you to check again.',
       secStorageLabel: 'Local credentials', secStorageVal: 'Encrypted on this device',
-      secStorageHint: 'Pairing tokens and trust records stay only on this device and are wiped when you remove trust or sign out of Tailscale.',
+      secStorageHint: 'EasyTier configuration, pairing tokens and trust records stay only on this device and are wiped when you remove trust or reset the network.',
       secPinsTitle: 'Trusted Android devices', secPinsCount: n => `${n}`, secPinsNone: 'None',
       secPinsEmpty: 'No trusted Android devices yet. A device is listed here after you check its verification code and trust it.',
       secPinsFoot: 'Removing trust clears the saved verification code and pairing token for that Android device.',
@@ -327,10 +315,10 @@
       scReload: 'Reload', scClipboard: 'Copy / Paste / Select all (on Android device)',
       scFoot: 'While controlling an Android device, click the latency pill at the bottom-left to jump straight to connection diagnostics.',
       privIntro: 'DD-Remote lets your own devices control your Android device. Here is what stays local, where traffic goes, and who can see it.',
-      priv1Title: 'Account and data collection', priv1Body: 'Local network and Tailcat work without an account. The Tailscale method uses the same account on both devices. DD-Remote does not collect your screen, input or personal data.',
+      priv1Title: 'Network & data collection', priv1Body: 'No third-party account is required. Across networks, DD-Remote uses your EasyTier network name and secret to connect your devices; on the same Wi-Fi, no mesh configuration is needed. DD-Remote does not collect your screen, input or personal data.',
       priv2Title: 'End-to-end encrypted between your devices', priv2Body: 'Screen video and input are end-to-end encrypted between the Android device and the paired controller.',
-      priv3Title: 'External network services used', priv3Body: 'Cross-network connections use Tailscale services or a public relay to help devices find each other. These services process network addresses. To set up a direct connection, public STUN servers (Bilibili, Cloudflare and Google) are asked for public addresses; they never see the screen or input. GitHub serves release information and update packages. You can turn off automatic checks in About.',
-      priv4Title: 'Stored on this device', priv4Body: 'Tailscale sign-in state, trusted verification codes and pairing tokens are encrypted on this device and deleted as soon as you remove trust or sign out of Tailscale.',
+      priv3Title: 'External network services used', priv3Body: 'Cross-network connections use EasyTier peer servers and public STUN to establish encrypted P2P links (falling back to encrypted relay when direct paths fail); nodes cannot read session traffic. GitHub serves release info and updates (configurable in About).',
+      priv4Title: 'Stored on this device', priv4Body: 'EasyTier settings, trusted verification codes and pairing tokens are encrypted on this device and deleted as soon as you remove trust or reset the network.',
       licensesEmpty: 'Open-source license notices are bundled with the app.',
       licensesFoot: 'DD-Remote is open source under the Apache-2.0 license.',
       pinChanged: "This Android device's verification code changed; connection blocked and nothing was sent."
@@ -449,24 +437,36 @@
   let refreshStatus = '', refreshTimer = 0, refreshRequest = null, pullStart = null;
   let startingSince = 0, startingTick = 0, loginURLInUse = '';
 
-  function tailscaleAccountLabel() {
-    const account = String(state.account || '').trim();
-    const tailnet = String(state.tailnet || '').trim();
-    if (account && tailnet && account.toLowerCase() !== tailnet.toLowerCase()) return `${account} · ${tailnet}`;
-    return account || tailnet || '';
+  function meshAccountLabel() {
+    const netName = String(state.networkName || '').trim();
+    const ip = String(state.ip || '').trim();
+    if (netName && ip) return `${netName} · ${ip}`;
+    return netName || ip || '';
+  }
+
+  let easyTierSecretSaved = false;
+  async function loadEasyTierConfig() {
+    try {
+      const cfg = await api('/api/easytier/config');
+      easyTierSecretSaved = Boolean(cfg?.hasSecret);
+      if ($('et-network-name')) $('et-network-name').value = cfg?.networkName || '';
+      if ($('et-network-secret')) {
+        $('et-network-secret').value = '';
+        $('et-network-secret').placeholder = easyTierSecretSaved ? T.etNetworkSecretKeep : T.etNetworkSecret;
+        $('et-network-secret').required = !easyTierSecretSaved;
+      }
+      if ($('et-peers')) $('et-peers').value = Array.isArray(cfg?.peers) ? cfg.peers.join(', ') : '';
+      if ($('et-disconnect-btn')) $('et-disconnect-btn').hidden = !cfg?.configured;
+    } catch (_) {}
   }
 
   function renderTailStatus() {
     const phase = state.state;
-    const canSignIn = phase === 'needs_login' && !!state.url;
-    const waiting = canSignIn && loginURLInUse === state.url;
     const running = phase === 'running';
     const tailOffline = running && state.online === 'false';
-    const selfTagged = running && state.selfTagged === 'true';
-    const filteredPeers = running ? Number(state.filteredPeers || 0) : 0;
-    const accountLabel = tailscaleAccountLabel();
+    const accountLabel = meshAccountLabel();
     const failed = phase === 'error';
-    const pending = phase === 'starting' || phase === 'needs_approval' || waiting || tailOffline || selfTagged || filteredPeers > 0;
+    const pending = phase === 'starting' || tailOffline;
     let status, detail, heading;
     if (phase === 'starting') {
       if (!startingTick) {
@@ -480,33 +480,18 @@
     } else {
       clearInterval(startingTick);
       startingTick = 0;
-      if (!canSignIn) loginURLInUse = '';
       if (failed) {
         status = T.tailFailed;
         detail = state.message || T.errorTitle;
         heading = T.errorTitle;
-      } else if (phase === 'needs_approval') {
-        status = T.tailApproval;
-        detail = T.tailApprovalDetail;
-        heading = T.tailApproval;
       } else if (tailOffline) {
         status = T.tailReconnecting;
         detail = T.tailReconnectingDetail(accountLabel);
         heading = T.tailReconnectingTitle;
-      } else if (selfTagged) {
-        status = T.tailTagged;
-        detail = T.tailTaggedDetail(accountLabel);
-        heading = T.pairAccountSignedTitle;
-      } else if (filteredPeers > 0) {
-        status = T.signedIn();
-        detail = T.tailFilteredDetail(accountLabel, filteredPeers);
-        heading = T.pairAccountSignedTitle;
       } else {
-        status = running ? (iosHome && !devicesReady ? T.lastSignedIn : T.signedIn())
-          : waiting ? T.tailWaiting : T.tailSignedOut;
-        detail = running ? (accountLabel ? T.pairAccountReadyWithAccount(accountLabel) : T.pairAccountReady)
-          : waiting ? T.signinWait : T.tailSetup;
-        heading = running ? T.pairAccountSignedTitle : waiting ? T.tailWaiting : T.pairAccountSetupTitle;
+        status = running ? (iosHome && !devicesReady ? T.lastSignedIn : T.signedIn()) : T.tailSignedOut;
+        detail = running ? (accountLabel ? T.pairAccountReadyWithAccount(accountLabel) : T.pairAccountReady) : T.tailSetup;
+        heading = running ? T.pairAccountSignedTitle : T.pairAccountSetupTitle;
       }
     }
     const tone = failed ? 'err' : pending ? 'warn' : running ? 'ok' : '';
@@ -517,20 +502,20 @@
     $('tail-status').textContent = status;
     const detailLine = $('tail-detail');
     if (detailLine.textContent !== detail) detailLine.textContent = detail;
-    $('open-login').hidden = !canSignIn;
+    if ($('et-disconnect-btn')) $('et-disconnect-btn').hidden = phase === 'unconfigured' && !easyTierSecretSaved;
     $('error-retry').hidden = !failed;
     $('account-done').hidden = !running;
     const badge = $('pair-account-badge');
     badge.hidden = !running;
-    badge.className = tailOffline || selfTagged ? 'badge warn' : 'badge ok';
-    badge.textContent = tailOffline ? T.tailReconnecting : selfTagged ? T.tailTagged : T.pairSignedInBadge;
+    badge.className = tailOffline ? 'badge warn' : 'badge ok';
+    badge.textContent = tailOffline ? T.tailReconnecting : T.pairSignedInBadge;
   }
 
   function render() {
     renderTailStatus();
     renderPhones();
 
-    const accountLabel = tailscaleAccountLabel() || computerLabel();
+    const accountLabel = meshAccountLabel();
     const signedText = state.state === 'running'
       ? (state.online === 'false' ? T.tailReconnectingAccount(accountLabel) : T.signedIn(accountLabel))
       : '';
@@ -544,9 +529,9 @@
     }
 
     const prefAccRow = $('pref-account-row');
-    if (prefAccRow) prefAccRow.hidden = state.state !== 'running';
+    if (prefAccRow) prefAccRow.hidden = state.state === 'unconfigured' && knownPins.size === 0;
     const prefAcc = $('pref-account-name');
-    if (prefAcc) prefAcc.textContent = signedText;
+    if (prefAcc) prefAcc.textContent = signedText || accountLabel;
 
     const pinsVal = $('pref-pins-val');
     if (pinsVal) pinsVal.textContent = knownPins.size ? T.secPinsCount(knownPins.size) : T.secPinsNone;
@@ -661,7 +646,7 @@
         if (p.trusted && !knownPins.has(p.ip)) trusted.push({ ...p, cached: true });
       }
     }
-    trusted.sort((a, b) => (b.online - a.online) || Number(b.route === 'accountless') - Number(a.route === 'accountless') || Number(b.route === 'lan') - Number(a.route === 'lan') || Number(b.ip === last) - Number(a.ip === last) ||
+    trusted.sort((a, b) => (b.online - a.online) || Number(b.route === 'lan') - Number(a.route === 'lan') || Number(b.ip === last) - Number(a.ip === last) ||
       phoneLabel(a).localeCompare(phoneLabel(b)));
     const displayed = new Set();
     const devices = trusted.filter(p => {
@@ -706,11 +691,8 @@
     $('empty-stage').hidden = !empty;
     const emptyBody = $('empty-body');
     if (emptyBody) {
-      const accountLabel = tailscaleAccountLabel();
-      const filteredPeers = Number(state.filteredPeers || 0);
+      const accountLabel = meshAccountLabel();
       if (state.state === 'running' && state.online === 'false') emptyBody.textContent = T.emptyTailOffline(accountLabel);
-      else if (state.state === 'running' && state.selfTagged === 'true') emptyBody.textContent = T.tailTaggedDetail(accountLabel);
-      else if (state.state === 'running' && filteredPeers > 0) emptyBody.textContent = T.tailFilteredDetail(accountLabel, filteredPeers);
       else if (state.state === 'running' && accountLabel) emptyBody.textContent = T.emptySignedInBody(accountLabel);
       else emptyBody.textContent = T.emptyBody;
     }
@@ -1261,9 +1243,7 @@
     $('dial-why').hidden = !failed;
     const local = current?.route === 'lan';
     $('dial-why-remote').hidden = local;
-    const accountless = current?.route === 'accountless';
-    $('dial-why-tail').hidden = local || accountless;
-    $('dial-why-accountless').hidden = !accountless;
+    $('dial-why-tail').hidden = local;
     $('dial-why-lan').hidden = !local;
     $('dial-actions').hidden = !failed;
     $('dial-cancel').hidden = failed;
@@ -1541,7 +1521,7 @@
     pairPane = pane;
     if (pane !== 'verify') pendingVerification = null;
     for (const [name, id] of Object.entries(pairPages)) $(id).hidden = name !== pane;
-    const tailcat = pairChannel === 'tailcat';
+    const tailcat = pairChannel === 'easytier';
     const tabbed = pane === 'scan' || pane === 'code';
     $('pair-method-tabs').hidden = !tabbed;
     $('pair-scan').setAttribute('aria-checked', String(pane === 'scan'));
@@ -1556,7 +1536,11 @@
       labelPairingElement('pair-scan-foot', tailcat ? 'pairScanFootCat' : 'pairScanFootLan');
     }
     if (focus) $('connection-heading').focus();
-    if (pane === 'account') renderTailStatus();
+    if (pane === 'account') {
+      pairStatus('et-config-status');
+      renderTailStatus();
+      void loadEasyTierConfig();
+    }
     if (pane === 'code') {
       $('pair-code-form').hidden = tailcat;
       $('pair-cat-form').hidden = !tailcat;
@@ -1646,8 +1630,8 @@
   }
 
   function pairLanQR(invitation) {
-    if (pairChannel === 'tailcat') {
-      if (invitation.startsWith('ddremote://tailcat?') && invitation.length <= 2400) void startTailcatPairing(invitation, 'qr');
+    if (pairChannel === 'easytier') {
+      if (invitation.startsWith('ddremote://easytier?') && invitation.length <= 2048) void startTailcatPairing(invitation, 'qr');
       else { stopLanCamera(); pairStatus('lan-status', 'lanQrInvalid', true); }
       return;
     }
@@ -1659,12 +1643,13 @@
     return submitLANPairing({ invitation });
   }
 
+  let easyTierPairAbort = null;
   function cancelTailcatPairing() {
     tailcatGeneration++;
     clearTimeout(tailcatPollTimer);
-    const id = tailcatJob;
     tailcatJob = '';
-    if (id) api('/api/tailcat/invite', { action: 'cancel', id }).catch(() => {});
+    easyTierPairAbort?.abort();
+    easyTierPairAbort = null;
   }
 
   function showTailcatPairing(state) {
@@ -1673,64 +1658,43 @@
       showAddDevice(false, true);
       return;
     }
-    const waiting = state.state === 'waiting';
     const connecting = state.state === 'connecting';
-    const failed = !waiting && !connecting;
-    const verification = $('pair-cat-verification');
-    const code = waiting ? state.verification || '' : '';
-    if (verification.textContent !== code) verification.textContent = code;
-    $('pair-cat-code-panel').hidden = !waiting;
-    $('pair-cat-wait-pill').hidden = !waiting;
+    const failed = !connecting;
+    $('pair-cat-code-panel').hidden = true;
+    $('pair-cat-wait-pill').hidden = !connecting;
     $('pair-cat-spinner-tile').hidden = !connecting;
-    $('pair-cat-shield-tile').hidden = !waiting;
+    $('pair-cat-shield-tile').hidden = true;
     $('pair-cat-error-tile').hidden = !failed;
     $('add-device-back').hidden = !failed;
     $('pair-cat-cancel').hidden = failed;
     $('pair-cat-retry').hidden = !failed;
-    const titleKey = waiting ? 'pairCatWaitingTitle' : connecting ? 'pairCatConnectingTitle' : 'pairCatFailedTitle';
+    const titleKey = connecting ? 'pairCatConnectingTitle' : 'pairCatFailedTitle';
     labelPairingElement('connection-heading', titleKey);
     labelPairingElement('pair-cat-status', {
-      waiting: 'pairCatWaiting', connecting: 'pairCatConnecting', expired: 'pairCatInvalid',
+      connecting: 'pairCatConnecting', expired: 'pairCatInvalid',
       mismatch: 'pairCatMismatch', failed: 'pairCatFailed',
     }[state.state] || 'pairCatFailed');
   }
 
-  async function pollTailcatPairing(id) {
-    if (id !== tailcatJob || pairPane !== 'catWait') return;
-    if (performance.now() >= tailcatDeadline) {
-      cancelTailcatPairing();
-      showTailcatPairing({ state: 'expired' });
-      return;
-    }
-    try {
-      const state = await api('/api/tailcat/invite', { action: 'status', id });
-      if (id !== tailcatJob) return;
-      showTailcatPairing(state);
-      if (state.state !== 'waiting' && state.state !== 'connecting') return;
-    } catch (_) {
-      if (id !== tailcatJob) return;
-    }
-    tailcatPollTimer = setTimeout(() => pollTailcatPairing(id), 1000);
-  }
-
   async function startTailcatPairing(invitation, via) {
-    if (!addingDevice || pairChannel !== 'tailcat' || pairPane !== (via === 'qr' ? 'scan' : 'code')) return;
+    if (!addingDevice || pairChannel !== 'easytier' || pairPane !== (via === 'qr' ? 'scan' : 'code')) return;
     tailcatReturnPane = pairPane;
     showPairPane('catWait');
     const generation = ++tailcatGeneration;
-    tailcatDeadline = performance.now() + 185000;
+    easyTierPairAbort?.abort();
+    const controller = easyTierPairAbort = new AbortController();
     showTailcatPairing({ state: 'connecting' });
     try {
-      const reply = await api('/api/tailcat/invite', { action: 'start', invitation, via });
-      if (generation !== tailcatGeneration || pairPane !== 'catWait' || !addingDevice) {
-        api('/api/tailcat/invite', { action: 'cancel', id: reply.id }).catch(() => {});
-        return;
-      }
-      tailcatJob = reply.id;
-      void pollTailcatPairing(tailcatJob);
+      const phone = await api('/api/easytier/pair', { invitation }, controller.signal);
+      if (generation !== tailcatGeneration || pairPane !== 'catWait' || !addingDevice) return;
+      showTailcatPairing({ state: 'paired', phone });
     } catch (err) {
-      if (generation === tailcatGeneration && pairPane === 'catWait')
-        showTailcatPairing({ state: err.status === 400 ? 'expired' : 'failed' });
+      if (generation === tailcatGeneration && pairPane === 'catWait') {
+        const nextState = err.status === 400 ? 'expired' : err.status === 412 ? 'mismatch' : 'failed';
+        showTailcatPairing({ state: nextState });
+      }
+    } finally {
+      if (easyTierPairAbort === controller) easyTierPairAbort = null;
     }
   }
 
@@ -1775,7 +1739,7 @@
   }
 
   $('pair-nearby').addEventListener('click', () => { pairChannel = 'lan'; showPairPane('scan'); });
-  $('pair-cat').addEventListener('click', () => { pairChannel = 'tailcat'; showPairPane('scan'); });
+  $('pair-cat').addEventListener('click', () => { pairChannel = 'easytier'; showPairPane('scan'); });
   $('pair-account').addEventListener('click', () => showPairPane('account'));
   $('pair-scan').addEventListener('click', () => { if (pairPane !== 'scan') showPairPane('scan', false); });
   $('pair-enter-code').addEventListener('click', () => { if (pairPane !== 'code') showPairPane('code', false); });
@@ -1784,13 +1748,55 @@
   $('account-done').addEventListener('click', () => showAddDevice(false, true));
   $('pair-cat-form').addEventListener('submit', e => {
     e.preventDefault();
-    if (pairPane !== 'code' || pairChannel !== 'tailcat') return;
+    if (pairPane !== 'code' || pairChannel !== 'easytier') return;
     const invitation = $('pair-cat-invite').value.trim();
-    if (!invitation.startsWith('ddremote://tailcat?') || invitation.length > 2400) {
+    if (!invitation.startsWith('ddremote://easytier?') || invitation.length > 2048) {
       pairStatus('pair-cat-code-status', 'pairCatCodeInvalid', true);
       return;
     }
     void startTailcatPairing(invitation, 'code');
+  });
+  $('et-config-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const networkName = $('et-network-name').value.trim();
+    const networkSecret = $('et-network-secret').value.trim();
+    const peersRaw = $('et-peers').value.trim();
+    const peers = peersRaw ? peersRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+    if (!networkName || (!networkSecret && !easyTierSecretSaved)) {
+      pairStatus('et-config-status', 'etConfigFailed', true);
+      return;
+    }
+    $('et-save-btn').disabled = true;
+    pairStatus('et-config-status', 'etConfigSaved');
+    try {
+      await api('/api/easytier/config', { networkName, networkSecret, peers });
+      easyTierSecretSaved = true;
+      $('et-network-secret').value = '';
+      $('et-network-secret').placeholder = T.etNetworkSecretKeep;
+      $('et-network-secret').required = false;
+      $('et-disconnect-btn').hidden = false;
+      pairStatus('et-config-status');
+      renderTailStatus();
+    } catch (_) {
+      pairStatus('et-config-status', 'etConfigFailed', true);
+    } finally {
+      $('et-save-btn').disabled = false;
+    }
+  });
+  $('et-disconnect-btn')?.addEventListener('click', async () => {
+    $('et-disconnect-btn').disabled = true;
+    try {
+      await api('/api/easytier/disconnect', {});
+      easyTierSecretSaved = false;
+      $('et-network-secret').value = '';
+      $('et-network-secret').placeholder = T.etNetworkSecret;
+      $('et-network-secret').required = true;
+      $('et-disconnect-btn').hidden = true;
+      pairStatus('et-config-status');
+    } catch (_) {}
+    finally {
+      $('et-disconnect-btn').disabled = false;
+    }
   });
   $('pair-code').addEventListener('input', () => {
     const cleaned = String($('pair-code').value || '').replace(/\D+/g, '').slice(0, 6);
@@ -2023,12 +2029,6 @@
     }
   });
 
-  $('open-login')?.addEventListener('click', () => {
-    if (state.state !== 'needs_login' || !state.url) return;
-    loginURLInUse = state.url;
-    openExternal(state.url);
-    renderTailStatus();
-  });
   $('sign-out')?.addEventListener('click', async () => {
     if (!confirm(T.signOutAsk)) return;
     refreshRequest?.abort();
@@ -2037,6 +2037,7 @@
     togglePrefs(false);
     knownPins.clear();
     pinsCache = [];
+    easyTierSecretSaved = false;
     forget('last-phone');
     forget('tokens');
     forget('phone-info');
@@ -2049,7 +2050,7 @@
       phones = phones.filter(p => p.route === 'lan');
       devicesReady = false;
     }
-    state = { state: 'starting' }; render();
+    state = { state: 'unconfigured' }; render();
   });
 
   function setRefreshStatus(status) {
@@ -2081,9 +2082,8 @@
         cachedPhones = cachedPhones.filter(p => p.route === 'lan');
       }
       applyDeviceSnapshot(snapshot);
-      const status = phones.some(p => p.route === 'accountless') ? 'refreshedDevices' :
-        { running: 'refreshedDevices', needs_login: 'signinOpen', needs_approval: 'tailApproval' }[state.state];
-      finishRefresh(automatic || phones.some(p => p.checking) ? '' : status || 'refreshDevicesFailed');
+      const status = (state.state === 'running' || state.state === 'unconfigured') ? 'refreshedDevices' : 'refreshDevicesFailed';
+      finishRefresh(automatic || phones.some(p => p.checking) ? '' : status);
       render();
     } catch (err) {
       if (request === refreshRequest) {

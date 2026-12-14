@@ -16,6 +16,8 @@ import android.os.Looper;
 import android.os.Process;
 import android.view.KeyEvent;
 
+import com.ybblab.ddremote.BuildConfig;
+
 import org.json.JSONObject;
 
 import java.io.File;
@@ -35,9 +37,9 @@ public final class EngineMain {
     private static final int MAX_FRAME = 512 * 1024;
     private static final int DEFAULT_WIDTH = 720, DEFAULT_HEIGHT = 1280, DEFAULT_DENSITY = 320;
     private static final int MIN_SIDE = 360, MAX_SIDE = 3840, MAX_PIXELS = 4_700_000;
-    private static final String PACKAGE = "com.ybblab.ddremote";
-    private static final String ACTION = "com.ybblab.ddremote.action.ENGINE_READY";
-    static final File DIRECTORY = new File("/data/local/tmp/com.ybblab.ddremote");
+    static final String PACKAGE = BuildConfig.APPLICATION_ID;
+    private static final String ACTION = BuildConfig.APPLICATION_ID + ".action.ENGINE_READY";
+    static final File DIRECTORY = new File("/data/local/tmp/" + BuildConfig.APPLICATION_ID);
     private static final Set<Integer> ALLOWED_KEYS = new HashSet<>(Arrays.asList(
             KeyEvent.KEYCODE_HOME,
             KeyEvent.KEYCODE_BACK,
@@ -492,12 +494,12 @@ public final class EngineMain {
                 return new Reply(result, null);
             }
             case "tasks":
-                result.put("tasks", DisplayContentInspector.virtualTasks(id, new ComponentName(PACKAGE, PACKAGE + ".VirtualHomeActivity")));
+                result.put("tasks", DisplayContentInspector.virtualTasks(id, new ComponentName(PACKAGE, "com.ybblab.ddremote.VirtualHomeActivity")));
                 return new Reply(result, null);
             case "close_task":
                 boolean closed = DisplayContentInspector.closeVirtualTask(id, request.getInt("id"),
                         ComponentName.unflattenFromString(request.getString("component")),
-                        new ComponentName(PACKAGE, PACKAGE + ".VirtualHomeActivity"));
+                        new ComponentName(PACKAGE, "com.ybblab.ddremote.VirtualHomeActivity"));
                 if (closed) audio.onTasksChanged();
                 result.put("ok", closed);
                 return new Reply(result, null);
