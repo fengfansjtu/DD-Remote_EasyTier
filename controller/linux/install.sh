@@ -19,7 +19,7 @@ if [ "${1:-}" = "--remove" ]; then
   echo "Removed DD-Remote."
   exit 0
 fi
-for required in dd-remote ddremote-core licenses "$id.svg" "$id.desktop"; do
+for required in dd-remote ddremote-core ddremote-easytier licenses "$id.svg" "$id.desktop"; do
   if [ ! -e "$here/$required" ]; then
     echo "Missing $required in $here; run install.sh from the unpacked release folder." >&2
     exit 1
@@ -29,8 +29,8 @@ mkdir -p "$data/DDRemote" "$data/applications" "$data/icons/hicolor/scalable/app
 stage="$app.new.$$"
 rm -rf "$stage"
 mkdir -p "$stage"
-cp -R "$here/dd-remote" "$here/ddremote-core" "$here/licenses" "$stage/"
-chmod +x "$stage/dd-remote" "$stage/ddremote-core"
+cp -R "$here/dd-remote" "$here/ddremote-core" "$here/ddremote-easytier" "$here/licenses" "$stage/"
+chmod +x "$stage/dd-remote" "$stage/ddremote-core" "$stage/ddremote-easytier"
 rm -rf "$app"
 mv "$stage" "$app"
 cp "$here/$id.svg" "$data/icons/hicolor/scalable/apps/$id.svg"

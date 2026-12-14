@@ -98,6 +98,7 @@ FunctionEnd
 !macro RemoveProgramFiles path
   Delete "${path}\DD-Remote.exe"
   Delete "${path}\ddremote-core.exe"
+  Delete "${path}\ddremote-easytier.exe"
   Delete "${path}\Uninstall.exe"
   RMDir /r "${path}\licenses"
   RMDir "${path}"
@@ -125,6 +126,7 @@ Section
   ${EndIf}
   !insertmacro CheckReplaceable "$INSTDIR\DD-Remote.exe" replace_blocked
   !insertmacro CheckReplaceable "$INSTDIR\ddremote-core.exe" replace_blocked
+  !insertmacro CheckReplaceable "$INSTDIR\ddremote-easytier.exe" replace_blocked
 
   ; Extract on the same volume so both programs and the uninstaller can be switched together.
   ${If} $StagedDir == ""
@@ -138,6 +140,7 @@ Section
     IfErrors stage_failed
     File "${PAYLOAD}/DD-Remote.exe"
     File "${PAYLOAD}/ddremote-core.exe"
+    File "${PAYLOAD}/ddremote-easytier.exe"
     IfErrors stage_failed
     SetOutPath "$StagedDir\licenses"
     IfErrors stage_failed
@@ -208,6 +211,7 @@ Section "Uninstall"
   SetShellVarContext current
   Delete "$INSTDIR\DD-Remote.exe"
   Delete "$INSTDIR\ddremote-core.exe"
+  Delete "$INSTDIR\ddremote-easytier.exe"
   RMDir /r "$INSTDIR\licenses"
   Delete "$SMPROGRAMS\DD-Remote.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"

@@ -34,6 +34,9 @@ fi
 
 "$root/scripts/sign-windows.sh" "$out/DD-Remote.exe"
 "$root/scripts/sign-windows.sh" "$out/ddremote-core.exe"
+if [ -f "$out/ddremote-easytier.exe" ]; then
+  "$root/scripts/sign-windows.sh" "$out/ddremote-easytier.exe"
+fi
 
 # Licences for what the app ships: ours, the core's Go modules, the .NET runtime and the WebView2 SDK.
 cp "$root/LICENSE" "$root/NOTICE" "$root/controller/core/THIRD_PARTY_LICENSES.txt" "$out/licenses/"

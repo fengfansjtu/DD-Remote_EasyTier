@@ -8,6 +8,12 @@
 DD远程 的重要变更记录在这里，以英文版为准。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.1-easytier] - 2026-12-14
+
+- 将 Android 被控端、控制端及桌面端控制器的内置 Tailscale（`tsnet` / Tailcat）完整替换为内置用户态 EasyTier v2.7.1（`no_tun`、`smoltcp`）。
+- 使用独立 Android 包名（被控端 `com.ybblab.ddremote.easytier`、控制端 `com.ybblab.ddremote.controller.easytier`），可与官方原版 DD远程并存安装而不互相覆盖。
+- 内置可用中国大陆 EasyTier 默认公共节点（`tcp://183.230.36.171:11010`、`tcp://et1.fuis.top:11010`、`tcp://easytier.weiai.org.cn:11010`、`wss://bja-etpbc.teleseon.cn`），并自动迁移旧失效节点配置。
+
 ## [0.3.1]
 
 - 更准确地显示已配对设备的在线状态，连接前确认设备身份和可用线路。

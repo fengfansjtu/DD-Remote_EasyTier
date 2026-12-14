@@ -1,0 +1,393 @@
+# SPDX-FileCopyrightText: 2026 ybblab
+# SPDX-License-Identifier: Apache-2.0
+#
+# Automated multi-platform build and GitHub Release workflow for DD-Remote (EasyTier).
+# Builds Android (Host + Controller APKs), Linux (x86_64 + aarch64), Windows (x64 NSIS installer),
+# and macOS (universal DMG), generates SHA256SUMS, and publishes a GitHub Release on tag push or dispatch.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<VERSION> if empty)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK, CMake, and build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;35.0.0" "platforms;android-35"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake clang libclang-dev protobuf-compiler
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/core/go.mod
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-helper
+
+      - name: Prepare Android signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          umask 077
+          ks="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ks"
+            signing_mode="repository-secret"
+          else
+            STORE_PASSWORD=$(openssl rand -hex 24)
+            KEY_PASSWORD="$STORE_PASSWORD"
+            KEY_ALIAS="ddremote-easytier"
+            echo "::add-mask::$STORE_PASSWORD"
+            keytool -genkeypair -v \
+              -keystore "$ks" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias "$KEY_ALIAS" \
+              -storepass "$STORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -dname "CN=DD-Remote EasyTier CI, O=DD-Remote"
+            signing_mode="ci-generated"
+          fi
+          {
+            echo "DDREMOTE_KEYSTORE=$ks"
+            echo "DDREMOTE_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "DDREMOTE_KEY_ALIAS=$KEY_ALIAS"
+            echo "DDREMOTE_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "SIGNING_MODE=$signing_mode"
+          } >> "$GITHUB_ENV"
+
+      - name: Build EasyTier Android helper (arm64-v8a & x86_64)
+        run: scripts/build-easytier.sh android
+
+      - name: Build Android Host and Controller Release APKs
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p out
+          (cd host/android && ./gradlew --no-daemon :app:assembleRelease)
+          cp host/android/app/build/outputs/apk/release/app-release.apk "out/DD-Remote-Host-${version}-android.apk"
+          scripts/build-android-controller.sh release
+          cp controller/android/app/build/outputs/apk/release/app-release.apk "out/DD-Remote-Controller-${version}-android.apk"
+
+      - name: Verify APK signatures and record certificate digest
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          prev_digest=""
+          for role in Host Controller; do
+            apk="out/DD-Remote-${role}-${VERSION}-android.apk"
+            signatures=$("$apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk")
+            printf '%s\n' "$signatures" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            printf '%s\n' "$signatures" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            digest=$(printf '%s\n' "$signatures" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)
+            test -n "$digest"
+            if [ -n "$prev_digest" ]; then
+              test "$digest" = "$prev_digest"
+            fi
+            prev_digest="$digest"
+          done
+          {
+            echo "SIGNING_MODE=$SIGNING_MODE"
+            echo "CERT_SHA256=$prev_digest"
+          } > out/android-signing-info.env
+
+      - name: Clean up Android signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: out/*
+          if-no-files-found: error
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake clang libclang-dev protobuf-compiler \
+            libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/core/go.mod
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-helper
+
+      - name: Build Linux EasyTier helper and Controller package
+        env:
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          scripts/build-easytier.sh desktop
+          scripts/build-linux.sh
+          mkdir -p out
+          tar -C build/linux -czf "out/DD-Remote-Controller-${version}-linux-${RELEASE_ARCH}.tar.gz" DD-Remote
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out/DD-Remote-Controller-*-linux-*.tar.gz
+          if-no-files-found: error
+
+  windows-easytier:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install NASM for aws-lc-sys
+        shell: pwsh
+        run: |
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+          }
+          if (Test-Path 'C:\Program Files\NASM') {
+            'C:\Program Files\NASM' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-helper
+
+      - name: Build Windows EasyTier helper
+        shell: pwsh
+        run: cargo build --manifest-path easytier-helper/Cargo.toml --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-easytier-x64
+          path: easytier-helper/target/release/easytier-helper.exe
+          if-no-files-found: error
+
+  windows:
+    needs: windows-easytier
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-easytier-x64
+          path: build/easytier
+
+      - name: Install NSIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/core/go.mod
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Windows Controller and NSIS installer
+        run: |
+          mv build/easytier/easytier-helper.exe build/easytier/ddremote-easytier.exe
+          version=$(tr -d '[:space:]' < VERSION)
+          scripts/build-windows.sh x64
+          mkdir -p out
+          makensis -V2 -WX \
+            "-DVERSION=$version" \
+            "-DPE_VERSION=${version%%-*}" \
+            "-DPAYLOAD=$PWD/build/windows/DD-Remote" \
+            "-DOUTPUT=$PWD/out/DD-Remote-Controller-${version}-windows-x64.exe" \
+            controller/windows/installer.nsi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: out/DD-Remote-Controller-*-windows-x64.exe
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protobuf compiler
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install protobuf
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/core/go.mod
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-helper
+
+      - name: Build macOS universal EasyTier helper and Controller DMG
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: |
+          cargo build --manifest-path easytier-helper/Cargo.toml --release --target aarch64-apple-darwin
+          cargo build --manifest-path easytier-helper/Cargo.toml --release --target x86_64-apple-darwin
+          mkdir -p build/easytier
+          lipo -create \
+            easytier-helper/target/aarch64-apple-darwin/release/easytier-helper \
+            easytier-helper/target/x86_64-apple-darwin/release/easytier-helper \
+            -output build/easytier/ddremote-easytier
+          chmod 0755 build/easytier/ddremote-easytier
+
+          version=$(tr -d '[:space:]' < VERSION)
+          scripts/build-macos.sh
+          mkdir -p out
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          cp -R build/macos/DD-Remote.app "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -quiet -volname "DD-Remote" -srcfolder "$stage" -format UDZO \
+            "out/DD-Remote-Controller-${version}-macos-universal.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: out/DD-Remote-Controller-*-macos-universal.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [android, linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA256SUMS and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_TAG" ]; then
+              tag="$INPUT_TAG"
+            else
+              tag="v$version"
+            fi
+          else
+            tag="$REF_NAME"
+          fi
+
+          signing_mode=$(sed -n 's/^SIGNING_MODE=//p' dist/android-signing-info.env | head -n 1)
+          cert_sha256=$(sed -n 's/^CERT_SHA256=//p' dist/android-signing-info.env | head -n 1)
+          rm -f dist/android-signing-info.env
+
+          (
+            cd dist
+            files=$(find . -maxdepth 1 -type f ! -name SHA256SUMS -exec basename {} \; | sort)
+            printf '%s\n' "$files" | xargs sha256sum > SHA256SUMS
+          )
+
+          if [ "$signing_mode" = "repository-secret" ]; then
+            sig_note_en="Signed with repository release keystore (\`SIGNING_KEYSTORE_BASE64\`)."
+            sig_note_zh="使用仓库配置的发布密钥（\`SIGNING_KEYSTORE_BASE64\`）签名。"
+          else
+            sig_note_en="Signed with CI-generated release keystore (no repository \`SIGNING_KEYSTORE_BASE64\` secret configured)."
+            sig_note_zh="使用本次 CI 临时生成的发布密钥签名（仓库未配置 \`SIGNING_KEYSTORE_BASE64\` Secret）。"
+          fi
+
+          printf '%s\n' \
+            "## DD-Remote EasyTier \`$tag\`" \
+            "" \
+            "### Highlights / 更新亮点" \
+            "- Replaced Tailscale (\`tsnet\` / Tailcat) with embedded userspace **EasyTier v2.7.1** (\`no_tun = true\`, \`smoltcp\`) across Android Host, Android Controller, and desktop controllers." \
+            "- Uses side-by-side Android package IDs (\`com.ybblab.ddremote.easytier\` for Host and \`com.ybblab.ddremote.controller.easytier\` for Controller) so builds install alongside official DD-Remote without overwriting it." \
+            "- Built-in verified Mainland China EasyTier default public nodes:" \
+            "  - \`tcp://183.230.36.171:11010\`" \
+            "  - \`tcp://et1.fuis.top:11010\`" \
+            "  - \`tcp://easytier.weiai.org.cn:11010\`" \
+            "  - \`wss://bja-etpbc.teleseon.cn\`" \
+            "" \
+            "### Android Signing Certificate / Android 签名证书 SHA-256" \
+            "- $sig_note_en" \
+            "- $sig_note_zh" \
+            "- Certificate SHA-256: \`$cert_sha256\`" \
+            "- Verify command / 核对方法: \`apksigner verify --print-certs <file>.apk\`" \
+            > "$RUNNER_TEMP/release-notes.md"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$tag" dist/* --target "$COMMIT_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi

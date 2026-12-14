@@ -41,7 +41,7 @@ def validate_ios_package(path, version):
 def main():
     root, out = map(Path, sys.argv[1:3])
     version = (root / "VERSION").read_text().strip()
-    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:beta|rc)\.(?:0|[1-9][0-9]*))?", version):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?", version):
         raise SystemExit(f"Invalid release version: {version}")
     ver = re.escape(version)
     pattern = re.compile(

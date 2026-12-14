@@ -111,7 +111,7 @@ fn emit_error(msg: &str) {
     }));
 }
 
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn install_parent_death_signal() {
     // Ask the kernel to send SIGTERM if the parent process dies unexpectedly.
     unsafe {
@@ -119,7 +119,7 @@ fn install_parent_death_signal() {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn install_parent_death_signal() {}
 
 fn decode_secret(hex_str: &str) -> Result<[u8; 32]> {

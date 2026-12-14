@@ -8,6 +8,12 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1-easytier] - 2026-12-14
+
+- Replaced Tailscale (`tsnet` / Tailcat) with embedded userspace EasyTier v2.7.1 (`no_tun`, `smoltcp`) across Android Host, Android Controller, and desktop controllers.
+- Side-by-side Android package IDs (`com.ybblab.ddremote.easytier` for Host and `com.ybblab.ddremote.controller.easytier` for Controller) so APKs install alongside official DD-Remote without overwriting it.
+- Default Mainland China EasyTier public nodes (`tcp://183.230.36.171:11010`, `tcp://et1.fuis.top:11010`, `tcp://easytier.weiai.org.cn:11010`, `wss://bja-etpbc.teleseon.cn`) with automatic migration away from retired upstream nodes.
+
 ## [0.3.1]
 
 - Paired devices show more accurate online status. The controller verifies the device and checks for a working route before connecting.
