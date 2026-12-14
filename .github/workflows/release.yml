@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   android:
@@ -49,7 +49,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake clang libclang-dev protobuf-compiler
+            build-essential cmake clang libclang-dev libprotobuf-dev
+
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: "29.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/setup-go@v5
         with:
@@ -144,6 +149,7 @@ jobs:
 
   linux:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
@@ -158,8 +164,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config cmake clang libclang-dev protobuf-compiler \
+            build-essential pkg-config cmake clang libclang-dev libprotobuf-dev \
             libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: "29.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/setup-go@v5
         with:
@@ -194,6 +205,7 @@ jobs:
 
       - uses: arduino/setup-protoc@v3
         with:
+          version: "29.x"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install NASM for aws-lc-sys
@@ -270,10 +282,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install protobuf compiler
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install protobuf
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: "29.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/setup-go@v5
         with:
