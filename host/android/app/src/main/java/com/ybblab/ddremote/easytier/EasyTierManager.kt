@@ -142,6 +142,8 @@ class EasyTierManager(
     @Volatile private var process: Process? = null
     @Volatile private var wanted = false
     @Volatile private var currentLocalServer = "127.0.0.1:47820"
+    @Volatile private var helperStartedAt = 0L
+    private var lastForceRebindAt = 0L
     private var nextStartAt = 0L
 
     var enabled: Boolean
@@ -264,6 +266,7 @@ class EasyTierManager(
             return
         }
         process = child
+        helperStartedAt = SystemClock.elapsedRealtime()
 
         val initPayload = JSONObject()
             .put("cmd", "init")
@@ -330,10 +333,23 @@ class EasyTierManager(
         _state.value = EasyTierState(EasyTierState.Status.OFF, networkName = _config.value.networkName)
     }
 
-    fun networkMayHaveChanged() {
-        if (process?.isAlive == true) {
-            tellHelper(JSONObject().put("cmd", "refresh").toString())
+    @Synchronized
+    fun networkMayHaveChanged(forceRebind: Boolean = false) {
+        if (process?.isAlive != true) {
+            if (forceRebind) maintainConnection(currentLocalServer)
+            return
         }
+        val now = SystemClock.elapsedRealtime()
+        if (forceRebind && wanted && enabled &&
+            now - helperStartedAt >= REBIND_COOLDOWN_MS &&
+            now - lastForceRebindAt >= REBIND_COOLDOWN_MS
+        ) {
+            // After Doze or background network blocking, UDP/TCP sockets can be half-open; restart cleanly.
+            lastForceRebindAt = now
+            restartProcess()
+            return
+        }
+        tellHelper(JSONObject().put("cmd", "refresh").toString())
     }
 
     private fun terminateProcess(child: Process) {
@@ -367,6 +383,7 @@ class EasyTierManager(
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var lastNetwork: Network? = null
+            private var blocked = false
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 val switched = lastNetwork != network
@@ -374,9 +391,18 @@ class EasyTierManager(
                 if (switched) networkMayHaveChanged()
             }
 
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                val wasBlocked = this.blocked
+                this.blocked = blocked
+                if (wasBlocked && !blocked) {
+                    networkMayHaveChanged(forceRebind = true)
+                }
+            }
+
             override fun onLost(network: Network) {
                 if (lastNetwork == network) {
                     lastNetwork = null
+                    blocked = false
                     networkMayHaveChanged()
                 }
             }
@@ -408,5 +434,6 @@ class EasyTierManager(
         const val KEY_PEERS = "easytier_peers"
         const val KEY_IPV4 = "easytier_ipv4"
         const val RESTART_DELAY_MS = 5_000L
+        const val REBIND_COOLDOWN_MS = 5_000L
     }
 }

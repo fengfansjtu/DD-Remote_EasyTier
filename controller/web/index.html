@@ -482,6 +482,17 @@
           </section>
         </div>
       </aside>
+
+      <div id="confirm-dialog" class="desk-intro confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" hidden>
+        <div class="desk-intro-card confirm-card">
+          <h3 id="confirm-title" class="desk-intro-title" data-i18n="forget">Unpair this Android device</h3>
+          <p id="confirm-body" class="confirm-body" data-i18n="forgetAsk">Unpair this Android device? Local credentials will be cleared and a new pairing code will be needed next time.</p>
+          <div class="desk-intro-actions">
+            <button id="confirm-cancel" class="btn secondary" type="button" data-i18n="cancel">Cancel</button>
+            <button id="confirm-ok" class="btn danger-soft" type="button" data-i18n="forgetConfirm">Unpair</button>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 </body>

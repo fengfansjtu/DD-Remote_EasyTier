@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -39,6 +40,7 @@ class RemoteService : Service() {
     private val mainHandler = Handler(android.os.Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
     private var standbyWakeLock: PowerManager.WakeLock? = null
+    private var standbyWifiLock: WifiManager.WifiLock? = null
     @Volatile private var server: RemoteHttpServer? = null
     @Volatile private var intentionalStop = false
     @Volatile private var destroyed = false
@@ -58,10 +60,13 @@ class RemoteService : Service() {
                 Intent.ACTION_SCREEN_OFF -> "screen_locked"
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> "screen_unlocked"
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
-                    // Leaving Doze: have EasyTier look at the network again instead of waiting for its own poll.
-                    if (!getSystemService(PowerManager::class.java).isDeviceIdleMode) executor.execute {
-                        app.easytier.networkMayHaveChanged()
-                    }
+                    // Leaving Deep Doze: refresh EasyTier whose sockets may have stalled while idle.
+                    if (!getSystemService(PowerManager::class.java).isDeviceIdleMode) nudgeTunnels()
+                    return
+                }
+                PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED -> {
+                    // Leaving Light Doze: Android 13+ already blocks background traffic during light idle.
+                    if (!getSystemService(PowerManager::class.java).isDeviceLightIdleMode) nudgeTunnels()
                     return
                 }
                 else -> return
@@ -82,6 +87,7 @@ class RemoteService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            addAction(PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED)
         }
         androidx.core.content.ContextCompat.registerReceiver(
             this, screenReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -143,7 +149,7 @@ class RemoteService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification())
         }
-        if (prefs.getBoolean(KEEP_READY, false)) armStandby()
+        armStandby()
         state = State.STARTING
         if (recovery == null || recovery?.isCancelled == true || recovery?.isDone == true) {
             recovery = executor.scheduleWithFixedDelay({ keepSessionRunning() }, 0, 2, TimeUnit.SECONDS)
@@ -212,7 +218,7 @@ class RemoteService : Service() {
             android.util.Log.w("DDRemote", "Remote session engine recovery failed", error)
             if (currentServer == null && app.bridge.connectedEngine() === engine) {
                 state = State.FAILED
-                prefs.edit().putBoolean("active", false).remove(KEEP_READY).apply()
+                prefs.edit().putBoolean("active", false).apply()
                 stopSelf()
             }
         }
@@ -243,14 +249,6 @@ class RemoteService : Service() {
             bridgeSecret = app.bridgeSecret,
             engineNeedsAccess = { !app.accessController.state.value.ready },
             onActiveControllersChanged = { names -> mainHandler.post { controllersChanged(names) } },
-            onControllerConnected = {
-                mainHandler.post {
-                    if (!destroyed && !intentionalStop) {
-                        armStandby()
-                        updateNotification()
-                    }
-                }
-            },
             onInputDenied = { operation, interactive -> app.inputDiagnostics.recordDenial(operation, interactive) },
             onInputAccepted = { app.inputDiagnostics.clear() },
         )
@@ -314,7 +312,7 @@ class RemoteService : Service() {
             recovery?.cancel(false)
             engineScope.cancel()
             releaseStandby()
-            prefs.edit().putBoolean("active", false).remove(KEEP_READY).apply()
+            prefs.edit().putBoolean("active", false).apply()
         } finally {
             stopSelf()
         }
@@ -354,19 +352,39 @@ class RemoteService : Service() {
         updateNotification()
     }
 
-    // An authenticated controller enables standby until the user stops this foreground session.
+    private fun nudgeTunnels() {
+        executor.execute {
+            if (destroyed || intentionalStop) return@execute
+            app.easytier.networkMayHaveChanged(forceRebind = true)
+        }
+    }
+
+    // Keep CPU and Wi-Fi reachable while this user-started foreground session stays on, even before a controller connects.
     @SuppressLint("WakelockTimeout")
     private fun armStandby() {
         if (keepReady) return
         standbyWakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, STANDBY_WAKE_LOCK).apply { acquire() }
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, STANDBY_WAKE_LOCK)
+            ?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        standbyWifiLock = runCatching {
+            applicationContext.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, STANDBY_WIFI_LOCK)
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        }.getOrNull()
         keepReady = true
-        if (!prefs.getBoolean(KEEP_READY, false)) prefs.edit().putBoolean(KEEP_READY, true).apply()
     }
 
     private fun releaseStandby() {
-        standbyWakeLock?.release()
+        runCatching { standbyWakeLock?.takeIf { it.isHeld }?.release() }
         standbyWakeLock = null
+        runCatching { standbyWifiLock?.takeIf { it.isHeld }?.release() }
+        standbyWifiLock = null
         keepReady = false
     }
 
@@ -471,8 +489,8 @@ class RemoteService : Service() {
         /** Why remote stopped by itself, as written in the log's "reason" field. */
         const val STOP_REASON_NOTIFICATIONS = "notifications_off"
         const val PREFS = "remote_session"
-        private const val KEEP_READY = "keep_ready"
         private const val STANDBY_WAKE_LOCK = "DDRemote:SessionStandby"
+        private const val STANDBY_WIFI_LOCK = "DDRemote:WifiStandby"
         private const val NOTIFICATION_ID = 8420
         private const val SUPERVISOR_GRACE_MS = 8_000L
         private const val ENGINE_LAUNCH_RETRY_MS = 20_000L

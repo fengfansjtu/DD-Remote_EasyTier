@@ -45,7 +45,10 @@
     <string name="ui_battery_desc">允许锁屏后持续保持远程在线</string>
     <string name="ui_battery_ok">不受限制</string>
     <string name="ui_battery_restricted">可能被暂停</string>
-    <string name="ui_battery_footer">如果锁屏后容易断连，请在系统电池设置中将 DD远程 设为“不受限制”。</string>
+    <string name="ui_battery_warning_title">后台运行受限</string>
+    <string name="ui_battery_warning">锁屏后，系统可能会暂停 DD远程，导致连接中断。为了保持在线，可在系统的应用电池设置中选择“不受限制”。</string>
+    <string name="ui_battery_manual">请手动打开系统设置 › 应用 › DD远程 › 电池。如果有“不受限制”选项，请选中它。</string>
+    <string name="ui_battery_later">暂不设置</string>
 
     <!-- 第 2 步：远程访问 / EasyTier -->
     <string name="ui_remote_step_title">选择连接方式</string>
@@ -260,7 +263,7 @@
     <string name="ui_password_on">必需</string>
     <string name="ui_password_pending">待设置</string>
     <string name="ui_password_change">更改密码</string>
-    <string name="ui_password_note">已配对的控制端须输入访问密码，才能访问 Android 设备。设置或更改密码前须在本机验证身份。</string>
+    <string name="ui_password_note">已配对的控制端须输入访问密码，才能访问 Android 设备。更改访问密码前须验证身份。已有系统锁屏凭据的设备，首次设置时也要验证。</string>
     <string name="ui_password_rules_title">防暴力试探保护</string>
     <string name="ui_password_rule_wait">每次输错后都需等待</string>
     <string name="ui_password_rule_wait_desc">等待时间依次为 10 秒、30 秒、2 分钟和 10 分钟。</string>
@@ -286,7 +289,7 @@
     <string name="ui_password_verifying_hint">正在等待系统验证身份。如果没有弹出验证框，可改用屏幕锁验证。</string>
     <string name="ui_password_use_screen_lock">改用屏幕锁验证</string>
     <string name="ui_password_screen_lock">请先设置系统锁屏</string>
-    <string name="ui_password_screen_lock_desc">请先在这台 Android 设备上设置锁屏。DD远程 需要在设置或更改访问密码前验证你的身份。</string>
+    <string name="ui_password_screen_lock_desc">请先在这台 Android 设备上设置锁屏，以便 DD远程 验证你的身份。</string>
     <string name="ui_open_settings">打开 Android 设置</string>
     <string name="ui_owner_check">验证是你本人</string>
     <string name="ui_password_on_home">需要访问密码</string>

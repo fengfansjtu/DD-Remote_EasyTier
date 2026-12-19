@@ -83,7 +83,7 @@ sealed class MainForm : Form
         try
         {
             Directory.CreateDirectory(dataDir);
-            var env = await CoreWebView2Environment.CreateAsync(null, webViewDir);
+            var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
             if (quitting) return;
             dataDir = env.UserDataFolder;
             await web.EnsureCoreWebView2Async(env);
@@ -259,7 +259,7 @@ sealed class MainForm : Form
         {
             var raw = url.OriginalString;
             if (raw.Contains("/..", StringComparison.Ordinal) || raw.Contains("%2e", StringComparison.OrdinalIgnoreCase)) return false;
-            return url.AbsolutePath == "/ybblab/DD-Remote" || url.AbsolutePath.StartsWith("/ybblab/DD-Remote/", StringComparison.Ordinal);
+            return url.AbsolutePath == "/fengfansjtu/DD-Remote_EasyTier" || url.AbsolutePath.StartsWith("/fengfansjtu/DD-Remote_EasyTier/", StringComparison.Ordinal);
         }
         return false;
     }
@@ -330,7 +330,7 @@ sealed class MainForm : Form
 
     async void OpenUpdate(string name, string version)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+\z") ||
+        if (!System.Text.RegularExpressions.Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+(?:-easytier(?:\.[1-9][0-9]*)?)?\z") ||
             name != $"DD-Remote-Controller-{version}-windows-x64.exe")
         {
             Eval("window.ddUpdateOpened?.('open_failed')");
@@ -455,6 +455,24 @@ sealed class MainForm : Form
             return;
         }
         base.WndProc(ref m);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (screenAspect is double aspect)
+        {
+            var (min, _) = PictureHeightLimits(aspect);
+            MinimumSize = SizeFromClientSize(FittedClientSize(min, aspect));
+            if (!fullScreen && WindowState == FormWindowState.Normal)
+            {
+                ResizeToScreen(aspect, ClientSize.Height - BarPixels);
+            }
+        }
+        else
+        {
+            MinimumSize = SizeFromClientSize(Scale(PlainMinimum));
+        }
     }
 
     // ---- the phone's shape: the window takes the picture's shape, plus the page's bar under it

@@ -54,7 +54,9 @@ class AppPolicyStore(context: Context, preferencesName: String = "remote_app_pol
     }
 
     /** The packages controllers can open now. */
-    fun allowedPackages(): Set<String> = if (allowAll) launcherApps ?: queryLauncherApps().also { launcherApps = it } else allowed
+    fun allowedPackages(): Set<String> = if (allowAll) {
+        launcherApps ?: queryLauncherApps().also { if (it.isNotEmpty()) launcherApps = it }
+    } else allowed
 
     /** The packages the owner ticked one by one, kept while every app is allowed. */
     fun selectedPackages(): Set<String> = allowed

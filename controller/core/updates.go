@@ -22,14 +22,14 @@ import (
 )
 
 const (
-	releaseBase      = "https://github.com/ybblab/DD-Remote/releases/"
+	releaseBase      = "https://github.com/fengfansjtu/DD-Remote_EasyTier/releases/"
 	updateInterval   = 6 * time.Hour
 	maxManifestBytes = 512 << 10
 )
 
 var (
-	stableVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-	localVersion  = regexp.MustCompile(`^((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:-(?:dev|(?:beta|rc)\.(?:0|[1-9][0-9]*)))?$`)
+	stableVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-easytier(?:\.([1-9][0-9]*))?)?$`)
+	localVersion  = regexp.MustCompile(`^((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:-(easytier(?:\.([1-9][0-9]*))?|dev|(?:beta|rc)\.(?:0|[1-9][0-9]*)))?$`)
 	digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	errIntegrity  = errors.New("asset size or SHA-256 does not match")
 )
@@ -104,14 +104,15 @@ func (m releaseManifest) valid() bool {
 		strings.TrimSpace(m.Notes["en"]) != "" && strings.TrimSpace(m.Notes["zh"]) != ""
 }
 
-// The feed contains stable releases. A stable release also succeeds a build of the same version with a suffix.
+// The feed contains stable or EasyTier releases. A release succeeds a dev/beta/rc build of the same version,
+// and an EasyTier patch revision (e.g. 0.3.2-easytier.1) succeeds the base release (0.3.2-easytier).
 func newerStableRelease(version, installed string) bool {
 	v, current := stableVersion.FindStringSubmatch(version), localVersion.FindStringSubmatch(installed)
 	if v == nil || current == nil {
 		return false
 	}
 	parts := strings.Split(current[1], ".")
-	for i, want := range v[1:] {
+	for i, want := range v[1:4] {
 		have := parts[i]
 		if len(want) != len(have) {
 			return len(want) > len(have)
@@ -120,7 +121,21 @@ func newerStableRelease(version, installed string) bool {
 			return want > have
 		}
 	}
-	return installed != version
+	curSuffix := current[2]
+	if curSuffix == "dev" || strings.HasPrefix(curSuffix, "beta.") || strings.HasPrefix(curSuffix, "rc.") {
+		return true
+	}
+	inRev, curRev := v[4], current[3]
+	if inRev == "" {
+		inRev = "0"
+	}
+	if curRev == "" {
+		curRev = "0"
+	}
+	if len(inRev) != len(curRev) {
+		return len(inRev) > len(curRev)
+	}
+	return inRev > curRev
 }
 
 func (u *updateService) target() (suffix, action string) {

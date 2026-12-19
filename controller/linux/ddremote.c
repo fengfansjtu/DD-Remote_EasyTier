@@ -386,7 +386,7 @@ static gboolean allowed_external(const char *uri) {
   gboolean has_traversal = strstr(lower_uri, "/..") != NULL || strstr(lower_uri, "%2e") != NULL;
   gboolean ok = g_strcmp0(host, "dd-remote.ybblab.com") == 0 ||
                 (g_strcmp0(host, "github.com") == 0 && !has_traversal &&
-                 (g_strcmp0(path, "/ybblab/DD-Remote") == 0 || g_str_has_prefix(path, "/ybblab/DD-Remote/")));
+                 (g_strcmp0(path, "/fengfansjtu/DD-Remote_EasyTier") == 0 || g_str_has_prefix(path, "/fengfansjtu/DD-Remote_EasyTier/")));
   g_free(lower_uri);
   g_free(host);
   g_uri_unref(u);
@@ -479,7 +479,7 @@ static void page_message(WebKitUserContentManager *manager, WebKitJavascriptResu
     g_free(url);
   } else if (strcmp(type, "open_update") == 0) {
     char *name = json_string(m, "name");
-    if (name && g_regex_match_simple("\\ADD-Remote-Controller-[0-9]+\\.[0-9]+\\.[0-9]+-linux-(x86_64|aarch64)\\.tar\\.gz\\z", name, 0, 0)) {
+    if (name && g_regex_match_simple("\\ADD-Remote-Controller-[0-9]+\\.[0-9]+\\.[0-9]+(?:-easytier(?:\\.[1-9][0-9]*)?)?-linux-(x86_64|aarch64)\\.tar\\.gz\\z", name, 0, 0)) {
       char *dir = g_build_filename(A.state_dir, "updates", NULL);
       char *file = g_build_filename(dir, name, NULL);
       char *uri = g_filename_to_uri(dir, NULL, NULL);

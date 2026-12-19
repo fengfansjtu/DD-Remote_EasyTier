@@ -50,12 +50,14 @@ button{cursor:pointer}
 .pair-error{min-height:16px;margin:10px 0 0;font-size:12px;line-height:16px;color:var(--err)}
 .pair .btn-text{margin-top:4px}
 /* access password: a sign-in page that names the device being opened, over a soft ambient wash */
-.auth{position:relative;width:100%;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
-  padding:24px 16px;overflow:hidden;
+.auth{position:relative;width:100%;height:var(--viewport-height);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  padding:24px 16px;overflow:hidden;background:var(--canvas);
+  background:radial-gradient(60% 46% at 18% 12%,rgba(37,99,235,.14),transparent 70%),
+    radial-gradient(56% 44% at 86% 88%,rgba(122,77,245,.13),transparent 72%),var(--canvas);
   background:radial-gradient(60% 46% at 18% 12%,color-mix(in srgb,var(--focus) 14%,transparent),transparent 70%),
     radial-gradient(56% 44% at 86% 88%,color-mix(in srgb,#7A4DF5 13%,transparent),transparent 72%),var(--canvas)}
 .auth-card{position:relative;width:min(360px,100%);padding:30px 24px 20px;border-radius:20px;text-align:center;
-  background:color-mix(in srgb,var(--card) 86%,transparent);border:.5px solid var(--card-border);
+  background:rgba(255,255,255,.92);background:color-mix(in srgb,var(--card) 86%,transparent);border:.5px solid var(--card-border);
   box-shadow:0 1px 2px rgba(16,24,40,.05),0 18px 48px -16px rgba(16,24,40,.22);
   backdrop-filter:blur(24px) saturate(1.2);-webkit-backdrop-filter:blur(24px) saturate(1.2);
   display:flex;flex-direction:column;align-items:center;animation:auth-in .28s cubic-bezier(.2,.8,.2,1)}
@@ -109,6 +111,7 @@ button{cursor:pointer}
 .home-active .session-chrome::after{content:"";position:absolute;inset:auto 0 0;height:var(--bar-height);
   background:linear-gradient(to top,#0004,#0002 55%,transparent)}
 /* Match the system icons as soon as a light sheet opens, including during its entrance animation. */
+.workspace.sheet-open .session-chrome::before,
 .workspace:has(> .sheet:not([hidden]),> .screen-lock:not([hidden])) .session-chrome::before{
   content:"";position:absolute;inset:0 0 auto;height:var(--safe-top);z-index:1;background:var(--canvas)}
 :root.mobile-edge .workspace.ime-visible .stage{transform:translateY(calc(-1 * var(--keyboard-pan,0px)));clip-path:inset(var(--keyboard-pan,0px) 0 0)}
@@ -147,8 +150,8 @@ button{cursor:pointer}
 .nav-pill:hover{background:var(--hover);color:var(--ink)}
 .nav-pill:active{transform:scale(.96)}
 .nav-pill.good{color:var(--ink)}
-.nav-pill.fair{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 26%,transparent);color:var(--warn)}
-.nav-pill.poor{background:var(--err-soft);border-color:color-mix(in srgb,var(--err) 26%,transparent);color:var(--err)}
+.nav-pill.fair{background:var(--warn-soft);border-color:rgba(180,83,9,.26);border-color:color-mix(in srgb,var(--warn) 26%,transparent);color:var(--warn)}
+.nav-pill.poor{background:var(--err-soft);border-color:rgba(220,38,38,.26);border-color:color-mix(in srgb,var(--err) 26%,transparent);color:var(--err)}
 .nav-rtt{font:var(--w-medium) 11px/14px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .status-dot{position:relative;width:6px;height:6px;border-radius:50%;background:var(--ink3);flex:none}
@@ -287,8 +290,8 @@ button{cursor:pointer}
 #settings .sgroup{margin-top:var(--settings-gap)}
 #settings .sgroup:first-child{margin-top:0}
 
-.task-switcher{background:color-mix(in srgb,var(--canvas) 84%,transparent);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);padding-bottom:0}
-.task-track{--task-width:min(76vw,460px,calc(var(--task-aspect,.45) * min(460px,100dvh - 196px)));
+.task-switcher{background:rgba(245,246,248,.92);background:color-mix(in srgb,var(--canvas) 84%,transparent);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);padding-bottom:0}
+.task-track{--task-width:min(76vw,460px,calc(var(--task-aspect,.45) * min(460px,var(--viewport-height) - 196px)));
   flex:1 1 auto;min-height:0;display:flex;align-items:flex-end;gap:16px;overflow:auto hidden;
   padding:12px max(12px,calc((100% - var(--task-width))/2)) 20px;
   scroll-snap-type:x mandatory;scrollbar-width:none;outline:none}
@@ -333,7 +336,7 @@ button{cursor:pointer}
 /* ---- lock: the picture is hidden behind a frosted sheet and nothing reaches the device until unlocked ---- */
 .screen-lock{position:absolute;inset:0;z-index:9;display:grid;place-items:center;
   padding:calc(20px + var(--safe-top)) calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  background:color-mix(in srgb,var(--canvas) 62%,transparent);backdrop-filter:blur(34px) saturate(1.1);-webkit-backdrop-filter:blur(34px) saturate(1.1);
+  background:rgba(245,246,248,.82);background:color-mix(in srgb,var(--canvas) 62%,transparent);backdrop-filter:blur(34px) saturate(1.1);-webkit-backdrop-filter:blur(34px) saturate(1.1);
   animation:fade-in .18s ease-out}
 .screen-lock-card{display:flex;flex-direction:column;align-items:center;text-align:center;width:min(300px,100%)}
 .screen-lock-icon{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin-bottom:14px;
@@ -487,26 +490,29 @@ button{cursor:pointer}
 .desk-intro-dot svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .desk-intro-actions{display:flex;gap:8px;width:100%}
 .desk-intro-actions .btn{flex:1;height:38px;font-size:13px;border-radius:var(--r-control)}
+.confirm-overlay{bottom:0;z-index:12}
+.confirm-card{padding-top:22px}
+.confirm-body{margin:10px 0 18px;font-size:13px;line-height:19px;color:var(--ink2)}
 @media (prefers-reduced-motion:reduce){.desk-intro,.desk-intro-card{animation:none}}
 
 /* ---- the virtual desktop drawn by this page (same layout as the phone's virtual home), sharp at any network ---- */
 .local-home{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;overflow:hidden;
-  padding:clamp(36px,10cqh,72px) 18px 10px;color:#fff;container-type:inline-size;-webkit-user-select:none;user-select:none}
+  padding:52px 18px 10px;padding:clamp(36px,10cqh,72px) 18px 10px;color:#fff;container-type:inline-size;-webkit-user-select:none;user-select:none}
 .local-home-wall{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
 .local-home::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(6,12,22,.26),transparent 42%)}
 /* Under this device's status bar the clock keeps a clear distance from the camera and the time, as a home widget does. */
-:root.mobile-edge .local-home{background:transparent;padding-top:clamp(36px,7cqh,64px)}
+:root.mobile-edge .local-home{background:transparent;padding-top:48px;padding-top:clamp(36px,7cqh,64px)}
 :root.mobile-edge .local-home::after{display:none}
 .local-home>*:not(.local-home-wall):not(.local-home-more):not(.local-home-index){position:relative;z-index:1}
 /* The head reads in three steps: the date as a label, the time as the one large figure, the device as a footnote. */
 .local-home-head{display:flex;flex-direction:column;align-items:center;max-width:100%;text-align:center;text-shadow:0 1px 6px rgba(12,24,42,.28)}
 .local-home-date{font-size:15px;line-height:20px;font-weight:var(--w-semi);letter-spacing:.01em;color:rgba(255,255,255,.9)}
-.local-home-clock{margin-top:2px;font-size:clamp(56px,19cqw,80px);line-height:1.04;font-weight:300;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.local-home-clock{margin-top:2px;font-size:64px;font-size:clamp(56px,19cqw,80px);line-height:1.04;font-weight:300;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .local-home-device{margin-top:8px;max-width:100%;font-size:12px;line-height:16px;font-weight:var(--w-medium);color:rgba(255,255,255,.72);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .local-home-device:empty{display:none}
-.local-home-search{display:flex;align-items:center;gap:8px;width:min(100%,460px);height:40px;margin:clamp(24px,5cqh,36px) 0 12px;padding:0 14px;
+.local-home-search{display:flex;align-items:center;gap:8px;width:min(100%,460px);height:40px;margin:28px 0 12px;margin:clamp(24px,5cqh,36px) 0 12px;padding:0 14px;
   border-radius:20px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);color:#fff;
   box-shadow:0 4px 18px rgba(0,0,0,.14),inset 0 .5px 0 rgba(255,255,255,.32);
   backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);cursor:text;transition:background .14s,border-color .14s}
@@ -571,7 +577,7 @@ button{cursor:pointer}
 /* ---- what the screen says without a picture ---- */
 .link{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:28px;text-align:center;
   background:var(--canvas);color:var(--ink);z-index:2}
-.link.over{background:color-mix(in srgb,var(--canvas) 76%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.link.over{background:rgba(245,246,248,.86);background:color-mix(in srgb,var(--canvas) 76%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .link .spinner,.link-icon{margin-bottom:8px}
 .link-icon{width:42px;height:42px;border-radius:12px}
 .link-icon svg{width:19px;height:19px}

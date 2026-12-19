@@ -841,7 +841,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     private func openUpdate(_ name: String) {
-        guard name.range(of: #"\ADD-Remote-Controller-[0-9]+\.[0-9]+\.[0-9]+-macos-universal\.dmg\z"#, options: .regularExpression) != nil else {
+        guard name.range(of: #"\ADD-Remote-Controller-[0-9]+\.[0-9]+\.[0-9]+(?:-easytier(?:\.[1-9][0-9]*)?)?-macos-universal\.dmg\z"#, options: .regularExpression) != nil else {
             web.evaluateJavaScript("window.ddUpdateOpened?.('open_failed')", completionHandler: nil)
             return
         }
@@ -874,7 +874,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             let raw = url.absoluteString.lowercased()
             if raw.contains("/..") || raw.contains("%2e") { return false }
             let path = url.standardized.path
-            return path == "/ybblab/DD-Remote" || path.hasPrefix("/ybblab/DD-Remote/")
+            return path == "/fengfansjtu/DD-Remote_EasyTier" || path.hasPrefix("/fengfansjtu/DD-Remote_EasyTier/")
         }
         return false
     }
@@ -978,6 +978,30 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         web.callAsyncJavaScript("window.ddMacPairingQRResult?.(request, status, invitation)",
             arguments: ["request": request, "status": status, "invitation": invitation], in: nil,
             in: .page, completionHandler: nil)
+    }
+
+    private func isShellOrTunnelFrame(_ frame: WKFrameInfo) -> Bool {
+        let origin = frame.securityOrigin
+        guard origin.protocol == "http", origin.host == "127.0.0.1" else { return false }
+        if frame.isMainFrame, let port = shellURL?.port, origin.port == port { return true }
+        if !frame.isMainFrame, let port = tunnelPort, origin.port == port { return true }
+        return false
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard isShellOrTunnelFrame(frame), window.attachedSheet == nil else {
+            completionHandler(nil)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.png, .jpeg, .webP, .heic, .heif, .gif]
+        panel.beginSheetModal(for: window) { result in
+            if result == .OK, let url = panel.url { completionHandler([url]) }
+            else { completionHandler(nil) }
+        }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,

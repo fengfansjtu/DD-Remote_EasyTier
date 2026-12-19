@@ -365,6 +365,7 @@ internal fun EasyTierConfigCard(
     manager: EasyTierManager,
     state: EasyTierState,
     cfg: EasyTierConfig,
+    onEnabled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var netName by remember(cfg.networkName) { mutableStateOf(cfg.networkName) }
@@ -395,6 +396,7 @@ internal fun EasyTierConfigCard(
                             )
                         }
                         manager.updateConfig(ready, enableAndStart = true)
+                        onEnabled()
                     } else {
                         manager.enabled = false
                     }
@@ -460,6 +462,7 @@ internal fun EasyTierConfigCard(
                             ),
                             enableAndStart = true,
                         )
+                        onEnabled()
                         Toast.makeText(context, R.string.ui_easytier_saved, Toast.LENGTH_SHORT).show()
                     },
                 )

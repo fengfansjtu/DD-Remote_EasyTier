@@ -45,7 +45,10 @@
     <string name="ui_battery_desc">Keep DD-Remote reachable while the screen stays locked</string>
     <string name="ui_battery_ok">Unrestricted</string>
     <string name="ui_battery_restricted">May be paused</string>
-    <string name="ui_battery_footer">If remote control drops after the screen locks, set DD-Remote to Unrestricted in Android battery settings.</string>
+    <string name="ui_battery_warning_title">Background running is restricted</string>
+    <string name="ui_battery_warning">Android may pause DD-Remote while the screen is locked, which can drop the connection. To keep it reachable, choose Unrestricted in the app’s battery settings.</string>
+    <string name="ui_battery_manual">Open Android Settings › Apps › DD-Remote › Battery and choose Unrestricted, if available.</string>
+    <string name="ui_battery_later">Not now</string>
 
     <!-- Step 2: remote access / EasyTier -->
     <string name="ui_remote_step_title">Choose how to connect</string>
@@ -262,7 +265,7 @@
     <string name="ui_password_on">Required</string>
     <string name="ui_password_pending">Setup required</string>
     <string name="ui_password_change">Change password</string>
-    <string name="ui_password_note">Every paired controller must enter this password before it can access the Android device. Set or change it here after verifying your identity.</string>
+    <string name="ui_password_note">Every paired controller must enter this password before it can access the Android device. Verify your identity to change it. If your device has a screen lock, verify your identity when first setting it too.</string>
     <string name="ui_password_rules_title">Protection against guessing</string>
     <string name="ui_password_rule_wait">Wait after every wrong attempt</string>
     <string name="ui_password_rule_wait_desc">The wait increases from 10 seconds to 30 seconds, 2 minutes and 10 minutes.</string>
@@ -288,7 +291,7 @@
     <string name="ui_password_verifying_hint">Waiting for system verification. If no prompt appeared, use your screen lock instead.</string>
     <string name="ui_password_use_screen_lock">Use screen lock</string>
     <string name="ui_password_screen_lock">Set a screen lock first</string>
-    <string name="ui_password_screen_lock_desc">Set a screen lock on this Android device so DD-Remote can verify your identity before you set or change the access password.</string>
+    <string name="ui_password_screen_lock_desc">Set a screen lock on this Android device so DD-Remote can verify your identity.</string>
     <string name="ui_open_settings">Open Android settings</string>
     <string name="ui_owner_check">Confirm it is you</string>
     <string name="ui_password_on_home">Access password required</string>

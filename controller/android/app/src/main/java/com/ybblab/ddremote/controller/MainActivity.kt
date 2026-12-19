@@ -26,6 +26,7 @@ import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -139,9 +140,10 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = false
             displayZoomControls = false
         }
-        // An app, not a browser: no long-press menus or text handles, and no glow when a page is pulled.
-        web.isLongClickable = false
-        web.setOnLongClickListener { true }
+        // An app, not a browser: keep text selection/paste working inside inputs, suppress callouts elsewhere.
+        web.setOnLongClickListener {
+            web.hitTestResult.type != WebView.HitTestResult.EDIT_TEXT_TYPE
+        }
         web.overScrollMode = View.OVER_SCROLL_NEVER
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
@@ -160,11 +162,21 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    override fun onResume() {
+        super.onResume()
+        if (::network.isInitialized) runWorker { network.publish() }
+        if (::web.isInitialized && shellUrl != null && isShell(Uri.parse(web.url.orEmpty()))) {
+            eval("window.ddRefreshState?.()")
+        }
+    }
+
     override fun onDestroy() {
         lanDiscovery?.stop()
         lanDiscovery = null
         cameraRequest?.deny()
         cameraRequest = null
+        pendingFileChooser?.onReceiveValue(null)
+        pendingFileChooser = null
         if (::network.isInitialized) network.stop()
         if (isFinishing) runWorker { Ddcore.stop() }
         worker.shutdown()
@@ -275,7 +287,7 @@ class MainActivity : AppCompatActivity() {
             val raw = url.toString().lowercase()
             if (raw.contains("/..") || raw.contains("%2e")) return false
             val path = runCatching { URI(url.toString()).normalize().path }.getOrNull().orEmpty()
-            return path == "/ybblab/DD-Remote" || path.startsWith("/ybblab/DD-Remote/")
+            return path == "/fengfansjtu/DD-Remote_EasyTier" || path.startsWith("/fengfansjtu/DD-Remote_EasyTier/")
         }
         return false
     }
@@ -329,6 +341,7 @@ class MainActivity : AppCompatActivity() {
     private fun decodeQrBitmap(uri: Uri): Bitmap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val size = info.size
                 check(size.width.toLong() * size.height <= 40_000_000)
                 val scale = minOf(1.0, 960.0 / maxOf(size.width, size.height))
@@ -349,6 +362,13 @@ class MainActivity : AppCompatActivity() {
         val scaled = Bitmap.createScaledBitmap(decoded, maxOf(1, (decoded.width * scale).toInt()), maxOf(1, (decoded.height * scale).toInt()), true)
         if (scaled !== decoded) decoded.recycle()
         return scaled
+    }
+
+    private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
+    private val pickWebImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val callback = pendingFileChooser
+        pendingFileChooser = null
+        callback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
     }
 
     private val pickQrImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -398,6 +418,27 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPermissionRequestCanceled(request: PermissionRequest) {
             if (cameraRequest === request) cameraRequest = null
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?,
+        ): Boolean {
+            if (filePathCallback == null) return false
+            val current = webView?.url?.let(Uri::parse)
+            if (!isShell(current) && (current == null || !isTunnel(current))) {
+                filePathCallback.onReceiveValue(null)
+                return false
+            }
+            pendingFileChooser?.onReceiveValue(null)
+            pendingFileChooser = filePathCallback
+            val launched = runCatching { pickWebImage.launch(arrayOf("image/*")) }.isSuccess
+            if (!launched) {
+                pendingFileChooser = null
+                filePathCallback.onReceiveValue(null)
+            }
+            return launched
         }
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
@@ -499,7 +540,9 @@ class MainActivity : AppCompatActivity() {
             }
             "phones" -> showShell()
             "lan_discover" -> lanDiscoveryOrCreate().browse()
-            "lan_qr_file" -> pickQrImage.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+            "lan_qr_file" -> if (runCatching { pickQrImage.launch(arrayOf("image/*")) }.isFailure) {
+                eval("window.ddLanImage?.('')")
+            }
             "unlock_request" -> unlockWithOwner()
             "language" -> prefs.edit().putString("language", m.optString("pref", m.optString("lang"))).apply()
             "open" -> Uri.parse(m.optString("url")).takeIf(::isAllowedExternal)?.let { url ->

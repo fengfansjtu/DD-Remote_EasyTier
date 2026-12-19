@@ -7,6 +7,8 @@ build/
 !host/android/gradle/wrapper/gradle-wrapper.jar
 
 # Local configuration and signing material
+/AGENTS.md
+/.project-internal/
 local.properties
 .env
 *.keystore

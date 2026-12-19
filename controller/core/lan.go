@@ -171,7 +171,7 @@ func dialLan(ctx context.Context, _, address string) (net.Conn, error) {
 	}
 	for _, n := range lanNetworks() {
 		if n.contains(endpoint.Addr()) {
-			dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: n.prefix.Addr().AsSlice()}, Timeout: 1500 * time.Millisecond}
+			dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: n.prefix.Addr().AsSlice()}, Timeout: 3 * time.Second}
 			conn, err := dialer.DialContext(ctx, "tcp4", address)
 			if err == nil {
 				return conn, nil
@@ -227,7 +227,7 @@ func browseLan(ctx context.Context, network lanNetwork, report func(phone)) {
 	if err != nil {
 		return
 	}
-	_ = socket.SetDeadline(time.Now().Add(1300 * time.Millisecond))
+	_ = socket.SetDeadline(time.Now().Add(2 * time.Second))
 	if _, err = socket.WriteToUDP(query, mdnsGroup); err != nil {
 		return
 	}

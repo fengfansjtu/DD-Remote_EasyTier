@@ -8,8 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.ybblab.ddremote.engine.EngineMain.PROTOCOL_VERSION
@@ -97,6 +99,10 @@ class EngineBridge(private val context: Context) {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != ACTION) return
+            if (Build.VERSION.SDK_INT >= 34) {
+                val senderUid = sentFromUid
+                if (senderUid != Process.INVALID_UID && senderUid != Process.SHELL_UID) return
+            }
             val extras = intent.extras ?: return
             val pending = goAsync()
             offerExecutor.execute {

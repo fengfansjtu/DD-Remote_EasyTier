@@ -28,7 +28,7 @@
       takenOverTitle: n => `${n ? `「${n}」` : '另一台设备'}已开始使用这台 Android 设备`, takenOverWhy: '这里已下线。需要时点“在这里使用”，对方将会下线。',
       continueUse: '继续使用', useHere: '在这里使用',
       controlTitle: '独立虚拟屏幕', controlSub: '只运行你允许的应用，不会显示在 Android 设备的屏幕上。',
-      forget: '取消配对这台 Android 设备', forgetAsk: '取消配对这台 Android 设备？这台控制端将清除本地凭据，下次连接需要重新输入配对码。',
+      forget: '取消配对这台 Android 设备', forgetConfirm: '取消配对', cancel: '取消', forgetAsk: '取消配对这台 Android 设备？这台控制端将清除本地凭据，下次连接需要重新输入配对码。',
       waitingFrame: '正在连接虚拟屏幕…', screenReady: '虚拟屏幕',
       openApp: '打开应用', openHelp: '从允许的应用中选择一个，在虚拟屏幕上打开。', apps: '应用', open: '打开应用', controls: '文字',
       back: '返回', home: '桌面', recents: '多任务', fullscreen: '全屏', keyboard: '键盘', screenInput: '投屏输入',
@@ -122,7 +122,7 @@
       takenOverTitle: n => `${n || 'Another device'} is now using this Android device`, takenOverWhy: 'Disconnected here. Tap Use here when you need it; the other device will be disconnected.',
       continueUse: 'Continue', useHere: 'Use here',
       controlTitle: 'Separate virtual screen', controlSub: "Only apps you allow run here, and nothing shows on the Android device's own screen.",
-      forget: 'Unpair this Android device', forgetAsk: 'Unpair this Android device? Local credentials will be cleared and a new pairing code will be needed next time.',
+      forget: 'Unpair this Android device', forgetConfirm: 'Unpair', cancel: 'Cancel', forgetAsk: 'Unpair this Android device? Local credentials will be cleared and a new pairing code will be needed next time.',
       waitingFrame: 'Connecting to virtual screen…', screenReady: 'Virtual screen',
       openApp: 'Open an app', openHelp: 'Choose an allowed app to open on the virtual screen.', apps: 'Apps', open: 'Open app', controls: 'Text',
       back: 'Back', home: 'Home', recents: 'Recents', fullscreen: 'Full', keyboard: 'Keyboard', screenInput: 'Remote screen input',
@@ -273,13 +273,49 @@
   });
   $('desk-intro')?.addEventListener('pointerdown', e => { if (e.target === e.currentTarget) closeDeskIntro(false); });
 
+  const setChildren = (el, ...nodes) => {
+    if (typeof el.replaceChildren === 'function') { el.replaceChildren(...nodes); return; }
+    el.textContent = '';
+    for (const node of nodes) el.appendChild(node);
+  };
+  const decodeImageBlob = async blob => {
+    if (typeof createImageBitmap === 'function') {
+      try { return await createImageBitmap(blob); } catch (_) {}
+    }
+    if (typeof Image !== 'function' || typeof URL?.createObjectURL !== 'function') throw new Error('image decode unavailable');
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.src = url;
+    try {
+      if (typeof img.decode === 'function') {
+        await img.decode();
+      } else {
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+        });
+      }
+      return {
+        image: img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        close() { URL.revokeObjectURL(url); }
+      };
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      throw err;
+    }
+  };
   const framed = window.parent !== window;
   const nativeHost = framed ? null : (window.webkit?.messageHandlers?.ddremote || null);
   const inApp = framed || !!nativeHost;
   if (inApp) document.documentElement.classList.add('embedded');
   // A phone or tablet held in the hand: the page behaves like an app there, not a web page (no zoom, no callouts),
-  // and its bar is the Android device's own navigation bar.
-  const touchUI = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+  // and its bar is the Android device's own navigation bar. Also match touch devices with an external mouse/trackpad.
+  let touchUI = typeof matchMedia === 'function' && (
+    matchMedia('(hover: none) and (pointer: coarse)').matches ||
+    matchMedia('(any-pointer: coarse)').matches
+  );
   if (touchUI) document.documentElement.classList.add('touch');
   const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
   let parentOrigin = '';
@@ -385,7 +421,7 @@
   let reportedBarHeight = 0, screenSizeSet = false;
   const navbar = $('navbar');
   // A light tap of the hand, as the device's own navigation keys give.
-  if (touchUI) navbar.addEventListener('pointerdown', e => { if (e.target.closest?.('button')) tellHost({ type: 'haptic' }); });
+  navbar.addEventListener('pointerdown', e => { if (touchUI && e.target.closest?.('button')) tellHost({ type: 'haptic' }); });
   let rttMs = null, rttJitterMs = null, lastFps = 0, streamKbps = 0, streamCap = 60;
   function reportScreenSize(bar) {
     reportedBarHeight = bar;
@@ -412,14 +448,21 @@
   }
   // The pairing token. In the desktop app the app's own page keeps it, per phone, because a framed page's storage
   // is kept apart and may be cleared; in a browser this page keeps it.
-  let token = framed ? '' : (localStorage.getItem('dd-remote-token') || '');
+  let token = '';
+  if (!framed) {
+    try { token = localStorage.getItem('dd-remote-token') || ''; } catch (_) {}
+  }
   // What the phone gave for its access password. Kept in memory only, so opening the page again asks again.
   let unlockGrant = '';
   function saveToken(value) {
     token = value;
     if (framed) tellHost({ type: 'token', token: value });
-    else if (value) localStorage.setItem('dd-remote-token', value);
-    else localStorage.removeItem('dd-remote-token');
+    else {
+      try {
+        if (value) localStorage.setItem('dd-remote-token', value);
+        else localStorage.removeItem('dd-remote-token');
+      } catch (_) {}
+    }
   }
   let stopped = false, hasRenderedFrame = false;
   let pendingJpeg = null, decodingJpeg = false, homeVideoGeneration = 0;
@@ -569,11 +612,15 @@
     if (!paintScheduled) { paintScheduled = true; requestAnimationFrame(paintVideoFrame); }
   }
 
+  let softwareDecode = false;
   function decoderFailed(source, transport) {
     if (decoders.get(transport) !== source) return;
     dropDecoder(transport);
     if (transport === 'rtc') fallBackDirectVideo(rtc);
-    else if (!hasRenderedFrame || videoTransport === 'ws') fallbackToJpeg();
+    else if (!softwareDecode && h264Config) {
+      softwareDecode = true;
+      initH264Decoder(h264Config, true);
+    } else if (!hasRenderedFrame || videoTransport === 'ws') fallbackToJpeg();
   }
 
   function feedDecoderChunk(isKey, ptsUs, data, transport) {
@@ -623,10 +670,15 @@
     const { streamId, codec, width, height, displayWidth, displayHeight, provisional = false } = config;
     if (engineRecovering || !preferH264 || !streamId || streamId < Math.max(h264Config?.streamId || 0, pendingStreamId)) return;
     if (provisional && h264Config?.streamId === streamId && !h264Config.provisional) return;
+    if (retry) softwareDecode = true;
     const cfg = { codec, codedWidth: width, codedHeight: height, optimizeForLatency: true };
+    if (softwareDecode) cfg.hardwareAcceleration = 'prefer-software';
     if (!retry) setDisplaySize(displayWidth || width, displayHeight || height);
     if (!retry && h264Config?.streamId === streamId) {
-      if (h264Config.codec === codec) { h264Config.provisional = provisional; return; }
+      if (h264Config.codec === codec && h264Config.width === width && h264Config.height === height) {
+        h264Config.provisional = provisional;
+        return;
+      }
     }
 
     pendingChunks = pendingStreamId === streamId ? pendingChunks : [];
@@ -639,10 +691,21 @@
     const gen = decoderGen;
     h264Config = { streamId, codec, width, height, displayWidth, displayHeight, provisional };
     try {
-      const support = await VideoDecoder.isConfigSupported(cfg);
+      let chosen = cfg;
+      let support = await VideoDecoder.isConfigSupported(chosen);
       if (gen !== decoderGen || !preferH264) return;
+      if (!support.supported && !softwareDecode) {
+        const sw = { ...cfg, hardwareAcceleration: 'prefer-software' };
+        const swSupport = await VideoDecoder.isConfigSupported(sw);
+        if (gen !== decoderGen || !preferH264) return;
+        if (swSupport.supported) {
+          softwareDecode = true;
+          chosen = sw;
+          support = swSupport;
+        }
+      }
       if (!support.supported) { fallbackToJpeg(); return; }
-      decoderConfig = cfg;
+      decoderConfig = chosen;
       if (pendingStreamId === streamId) {
         const queued = pendingChunks;
         pendingChunks = [];
@@ -706,7 +769,8 @@
     // Only a picture that fills the screen meets the system areas; a letterboxed one keeps them black.
     const box = screen.getBoundingClientRect?.();
     if (box?.height > 0 && Math.abs(box.width * height / width - box.height) <= 2) {
-      const context = edgeSamplerContext ??= edgeSampler.getContext('2d', { willReadFrequently: true });
+      if (!edgeSamplerContext) edgeSamplerContext = edgeSampler.getContext('2d', { willReadFrequently: true });
+      const context = edgeSamplerContext;
       if (!context?.getImageData) return;
       const rows = Math.min(2, height);
       try {
@@ -1125,12 +1189,12 @@
       pendingJpeg = null;
       let bitmap;
       try {
-        bitmap = await createImageBitmap(next.blob);
+        bitmap = await decodeImageBlob(next.blob);
         if (stopped || engineRecovering || next.homeVideoGeneration !== homeVideoGeneration) continue;
         if (next.transport === 'ws') {
           if (next.socket !== mediaWs || !acceptsVideo('ws') || next.h264Pts !== lastPaintedPts) continue;
         } else if (live() || canResumeDirect()) continue;
-        drawPicture(bitmap, bitmap.width, bitmap.height);
+        drawPicture(bitmap.image || bitmap, bitmap.width, bitmap.height);
         picturePresented(next.transport, next.transport === 'ws' ? 'JPEG' : 'HTTP');
       } catch (_) {
         // A frame that fails to decode leaves the previous picture on screen.
@@ -1699,7 +1763,11 @@
         }
         setDisplaySize(msg.width, msg.height);
         if (msg.type === 'status') scheduleFit();
-        if (typeof msg.home === 'boolean') setPhoneHome(msg.home);
+        if (typeof msg.home === 'boolean') {
+          const top = typeof msg.topComponent === 'string' ? msg.topComponent : '';
+          const topIsApp = !!top && !top.endsWith('/.VirtualHomeActivity') && !top.endsWith('/com.ybblab.ddremote.VirtualHomeActivity');
+          setPhoneHome(msg.home && !topIsApp);
+        }
         if (msg.type === 'display_result') { $('error').textContent = msg.ok ? '' : words.sizeFailed; if (!msg.ok) setTimeout(() => { $('error').textContent = ''; }, 4000); }
       }
       if (msg.type === 'video_config') {
@@ -1720,8 +1788,14 @@
       if (msg.type === 'launch_result') {
         if (msg.leakedToDefaultDisplay === true) leakBanner.hidden = false;
         if (!homeLaunch || (msg.requestId !== undefined && msg.requestId !== homeLaunch.id)) return;
-        if (msg.ok === true) out.send(JSON.stringify({ type: 'status' }));
-        else {
+        if (msg.ok === true) {
+          syncLocalHome(false);
+          out.send(JSON.stringify({ type: 'status' }));
+          const launchId = homeLaunch.id;
+          homeLaunch.poll = setTimeout(() => {
+            if (homeLaunch?.id === launchId && phoneHome && live()) out.send(JSON.stringify({ type: 'status' }));
+          }, 500);
+        } else {
           clearHomeLaunch();
           showNote(localizeServerError(msg.error));
         }
@@ -1834,7 +1908,7 @@
       const stalled = now - Math.max(videoExpectedSince, lastPaintAt) > (hasRenderedFrame ? 6500 : 3500);
       // A decoded frame can still leave a black canvas. Compare it with an independently captured JPEG
       // before switching codecs, so an app that is actually drawing black keeps its normal video path.
-      if (preferH264 && videoTransport && !stalled && isBlackPicture(canvas)) blackSince ??= now;
+      if (preferH264 && videoTransport && !stalled && isBlackPicture(canvas)) { if (blackSince === null) blackSince = now; }
       else blackSince = null;
       if (stalled || (blackSince !== null && now - blackSince >= 1500)) recoverPicture(now, !stalled);
       if (stalled && !hasRenderedFrame && linkKind === 'opening') setLink('picture');
@@ -2060,7 +2134,8 @@
         sentQuality = '';
         updateQuality();
         if (!mediaWs) connectVideoSocket();
-        socket.send(JSON.stringify({ type: 'local_home', on: localHomeShown }));
+        sentLocalHome = localHomeShown && !localHomeLeaving;
+        socket.send(JSON.stringify({ type: 'local_home', on: sentLocalHome }));
         requestSound();
         loadLocalApps();
         if (resumed && rtc?.restartAfterReconnect) restartRtcIce(rtc);
@@ -2140,12 +2215,13 @@
     let bitmap;
     try {
       const response = await api('/api/frame', 'GET', undefined, request.signal);
-      bitmap = await createImageBitmap(await response.blob());
+      bitmap = await decodeImageBlob(await response.blob());
+      const source = bitmap.image || bitmap;
       if (request.signal.aborted || ws !== socket || !live() || engineRecovering || screenLocked ||
           generation !== homeVideoGeneration || (localHomeShown && !localHomeLeaving)) return;
-      if (checkBlack ? !preferH264 || blackSince === null || !isBlackPicture(canvas) || isBlackPicture(bitmap)
+      if (checkBlack ? !preferH264 || blackSince === null || !isBlackPicture(canvas) || isBlackPicture(source)
                      : lastPaintAt !== previousPaint) return;
-      drawPicture(bitmap, bitmap.width, bitmap.height);
+      drawPicture(source, bitmap.width, bitmap.height);
       lastPreviewAt = performance.now();
       hasRenderedFrame = true;
       if (localHomeLeaving) finishLeavingHome();
@@ -2242,13 +2318,39 @@
     btn.setAttribute('aria-label', shown ? words.showPassword : words.hidePassword);
     pw.focus?.();
   });
+  const confirmDialog = $('confirm-dialog');
+  let confirmAction = null;
+  function closeConfirm(restoreFocus = false) {
+    if (!confirmDialog || confirmDialog.hidden) return;
+    confirmDialog.hidden = true;
+    confirmAction = null;
+    if (restoreFocus) $('forget')?.focus?.({ preventScroll: true });
+  }
+  function openConfirm(onConfirm) {
+    if (!confirmDialog) {
+      if (typeof confirm === 'function' && !confirm(words.forgetAsk)) return;
+      onConfirm();
+      return;
+    }
+    confirmAction = onConfirm;
+    confirmDialog.hidden = false;
+    $('confirm-cancel')?.focus?.({ preventScroll: true });
+  }
+  $('confirm-cancel')?.addEventListener('click', () => closeConfirm(true));
+  $('confirm-ok')?.addEventListener('click', () => {
+    const action = confirmAction;
+    closeConfirm(false);
+    action?.();
+  });
+  confirmDialog?.addEventListener('click', e => { if (e.target === confirmDialog) closeConfirm(true); });
   $('forget').addEventListener('click', () => {
-    if (typeof confirm === 'function' && !confirm(words.forgetAsk)) return;
-    toggleSettings(false);
-    unlockGrant = '';
-    token = '';
-    saveToken('');
-    showPair();
+    openConfirm(() => {
+      toggleSettings(false);
+      unlockGrant = '';
+      token = '';
+      saveToken('');
+      showPair();
+    });
   });
   $('back').addEventListener('click', () => sendWsOrRest({ type: 'key', key: 4 }, 'key', { key: 4 }));
   $('home').addEventListener('click', () => sendWsOrRest({ type: 'key', key: 3 }, 'key', { key: 3 }));
@@ -2338,7 +2440,7 @@
       positionIme(e);
       if (e.pointerType !== 'touch') imeInput.focus({ preventScroll: true });
     }
-    screen.setPointerCapture(e.pointerId);
+    try { screen.setPointerCapture(e.pointerId); } catch (_) {}
     const p = point(e);
     if (fingers.size === 0) {
       const box = screen.getBoundingClientRect();
@@ -2492,9 +2594,10 @@
   imeInput.setAttribute('aria-label', words.screenInput);
   function positionIme(e) {
     const box = screen.getBoundingClientRect();
+    if (!(box.width > 0) || !(box.height > 0)) return;
     imePositioned = true;
-    imeX = (e.clientX - box.left) / box.width;
-    imeY = (e.clientY - box.top) / box.height;
+    imeX = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+    imeY = Math.max(0, Math.min(1, (e.clientY - box.top) / box.height));
     imeInput.style.setProperty('--ime-x', `clamp(0px, ${imeX * 100}%, 100% - 2rem)`);
     imeInput.style.setProperty('--ime-y', `clamp(10px, ${imeY * 100}%, 100% - 10px)`);
     positionImePreview();
@@ -2688,17 +2791,19 @@
   imeInput.addEventListener('compositionupdate', e => sendCompose(e.data || ''));
   imeInput.addEventListener('compositionend', e => {
     composing = false;
-    compositionEcho = e.data;
+    const raw = (e.data || imeInput.value || '').replace(/\u200b/g, '');
+    compositionEcho = raw;
     clearTimeout(echoTimer);
     // WebKit can dispatch a final input event for the same committed text in this turn.
     echoTimer = setTimeout(() => { compositionEcho = ''; }, 0);
     // Finished text replaces the composing text on the phone; nothing finished (Escape) removes it.
-    finishComposition(e.data);
+    finishComposition(raw);
     resetImeInput();
   });
   imeInput.addEventListener('input', e => {
     if (composing || e.isComposing || e.inputType === 'insertCompositionText') return;
-    const text = e.data ?? (keyboardInset === null ? imeInput.value : imeInput.value.replace(/^\u200b/, ''));
+    const raw = e.data ?? imeInput.value;
+    const text = keyboardInset === null ? raw : String(raw || '').replace(/\u200b/g, '');
     if (!forwardEditingInput(e.inputType) && (!e.inputType || e.inputType.startsWith('insert')) && text !== compositionEcho) {
       commitText(text);
     }
@@ -2763,7 +2868,8 @@
   let qualityPreset = 'ultra';
   try { qualityPreset = localStorage.getItem('dd-remote-quality') || qualityPreset; } catch (_) {}
   function trackDirectLatency(attempt, sample) {
-    const samples = attempt.videoRtt ||= [];
+    if (!attempt.videoRtt) attempt.videoRtt = [];
+    const samples = attempt.videoRtt;
     samples.push(sample);
     if (samples.length > 6) samples.shift();
     const floor = attempt.videoRttFloor ?? Math.min(...samples);
@@ -2837,12 +2943,16 @@
   }
   // A touch screen cannot take the picture's shape the way a desktop window does, so by default the virtual screen
   // takes the space above the bar instead: same shape, and about one Android dp per CSS pixel here.
-  const touchController = touchUI;
+  let touchController = touchUI;
   let fitScreen = touchController;
-  try {
-    const kept = localStorage.getItem('dd-remote-fit');
-    if (touchController && kept !== null) fitScreen = kept === '1';
-  } catch (_) {}
+  function loadFitPreference() {
+    fitScreen = touchController;
+    try {
+      const kept = localStorage.getItem('dd-remote-fit');
+      if (touchController && kept !== null) fitScreen = kept === '1';
+    } catch (_) {}
+  }
+  loadFitPreference();
   const stage = document.querySelector('#workspace .stage');
   let fitTimer = 0, fitAsked = '', fitBox = null;
   function setFitScreen(on) {
@@ -3055,7 +3165,7 @@
     else window.open(url, '_blank', 'noopener');
   };
   $('open-website')?.addEventListener('click', () => openExternal('https://dd-remote.ybblab.com'));
-  $('open-source')?.addEventListener('click', () => openExternal('https://github.com/ybblab/DD-Remote'));
+  $('open-source')?.addEventListener('click', () => openExternal('https://github.com/fengfansjtu/DD-Remote_EasyTier'));
 
   // ---- custom virtual desktop wallpapers: pictures kept on the Android device, previews fetched with the pairing token.
   const wallpaperThumbs = new Map(); // id -> object URL
@@ -3215,7 +3325,7 @@
       }
       const activePicture = await preview;
       if (request !== taskRequest) return;
-      tasksList.replaceChildren(...tasks.map(task => taskCard(task, task.active ? activePicture : null)));
+      setChildren(tasksList, ...tasks.map(task => taskCard(task, task.active ? activePicture : null)));
       tasksList.hidden = tasks.length === 0;
       updateClearTasks();
       // Like a phone's recents screen: open on the app used before this one, a tap away.
@@ -3468,6 +3578,15 @@
 
   function arrangeToolbar(platform) {
     const root = document.documentElement;
+    const mobile = platform === 'ios' || platform === 'ipados' || platform === 'android';
+    if (mobile && !touchUI) {
+      touchUI = true;
+      touchController = true;
+      root.classList.add('touch');
+      loadFitPreference();
+      if (typeof updateSizeControls === 'function') updateSizeControls();
+      scheduleFit();
+    }
     const ios = platform === 'ios' || platform === 'ipados';
     if (ios === root.classList.contains('ios-app')) return;
     root.classList.toggle('ios-app', ios);
@@ -3592,9 +3711,20 @@
   const localHome = $('local-home'), homeGrid = $('local-home-grid'), homeQuery = $('local-home-query');
   const homeWall = $('local-home-wall');
   const appIcons = new Map(); // pkg -> { v, url }
-  let localApps = [], localAppsLoaded = false, appsRequest = 0, leaveTimer = 0, wallUrl = '', wallFor = '', loadingWall = '';
+  const ICON_CONCURRENCY = 4;
+  let localApps = [], localAppsLoaded = false, appsRequest = 0, appsRetryTimer = 0;
+  let leaveTimer = 0, wallUrl = '', wallFor = '', loadingWall = '', sentLocalHome = false;
   let homeLaunch = null, homeLaunchId = 0;
+  let iconQueue = [], iconInFlight = 0, iconQueueGen = 0;
   let statusSample = '', wallpaperIsLight = false;
+
+  function syncLocalHome(on) {
+    const want = !!on;
+    const channel = inputChannel();
+    if (!channel) { sentLocalHome = false; return; }
+    if (want === sentLocalHome) return;
+    if (out.send(JSON.stringify({ type: 'local_home', on: want }), channel)) sentLocalHome = want;
+  }
 
   function lightWallpaperBehindStatusBar() {
     if (homeWall.hidden || wallFor !== currentWallpaper || !homeWall.complete || !homeWall.naturalWidth || !statusBarHeight) return false;
@@ -3609,10 +3739,13 @@
     sample.height = 2;
     const context = sample.getContext('2d', { willReadFrequently: true });
     if (!context) return false;
-    context.drawImage(homeWall,
-      (homeWall.naturalWidth - visibleWidth) / 2, (homeWall.naturalHeight - visibleHeight) / 2,
-      visibleWidth, statusBarHeight / scale, 0, 0, sample.width, sample.height);
-    const pixels = context.getImageData(0, 0, sample.width, sample.height).data;
+    let pixels;
+    try {
+      context.drawImage(homeWall,
+        (homeWall.naturalWidth - visibleWidth) / 2, (homeWall.naturalHeight - visibleHeight) / 2,
+        visibleWidth, statusBarHeight / scale, 0, 0, sample.width, sample.height);
+      pixels = context.getImageData(0, 0, sample.width, sample.height).data;
+    } catch (_) { return wallpaperIsLight; }
     // Sample the area behind the time and the indicators. The center sits behind the camera.
     let brightness = 0, count = 0;
     for (let y = 0; y < sample.height; y++) {
@@ -3628,8 +3761,9 @@
   }
 
   function updateStatusBar() {
-    if (!edgeToEdge) return;
     const sheetOpen = [drawer, tasksSheet, screenLock].some(panel => panel.hidden === false);
+    workspace.classList.toggle('sheet-open', sheetOpen);
+    if (!edgeToEdge) return;
     // The sheets are always light, so the icons over them are dark.
     const dark = sheetOpen || (localHomeShown ? lightWallpaperBehindStatusBar() : edgeTopLight);
     if (dark === darkStatusIcons) return;
@@ -3640,7 +3774,9 @@
   homeWall.addEventListener('load', updateStatusBar);
   window.addEventListener('resize', updateStatusBar);
 
-  async function loadLocalApps() {
+  async function loadLocalApps(attempt = 0) {
+    clearTimeout(appsRetryTimer);
+    appsRetryTimer = 0;
     const request = ++appsRequest;
     try {
       const { apps } = await (await api('/api/apps')).json();
@@ -3649,20 +3785,54 @@
       localAppsLoaded = true;
       renderLocalApps();
       updateLocalHome();
-    } catch (_) { /* The phone's own picture stays until the list arrives. */ }
+    } catch (_) {
+      // Retry a few times while connected so a transient wake/reconnect error does not leave the desktop stuck.
+      if (request === appsRequest && !stopped && live() && attempt < 4) {
+        appsRetryTimer = setTimeout(() => {
+          if (request === appsRequest && !stopped && live()) loadLocalApps(attempt + 1);
+        }, Math.min(1000 * (1 << attempt), 8000));
+      }
+    }
   }
 
-  async function iconFor(app, img) {
-    const pkg = String(app.pkg || app.component.split('/')[0]);
+  function resetIconQueue() {
+    iconQueueGen++;
+    iconQueue = [];
+  }
+
+  function pumpIconQueue() {
+    while (iconInFlight < ICON_CONCURRENCY && iconQueue.length) {
+      const job = iconQueue.shift();
+      if (job.gen !== iconQueueGen) continue;
+      iconInFlight++;
+      fetchIcon(job).finally(() => {
+        iconInFlight--;
+        pumpIconQueue();
+      });
+    }
+  }
+
+  async function fetchIcon({ app, pkg, img, gen }) {
     const cached = appIcons.get(pkg);
     if (cached && cached.v === app.v) { img.src = cached.url; return; }
     try {
       const response = await api('/api/icon/' + encodeURIComponent(pkg));
       const url = URL.createObjectURL(await response.blob());
-      if (cached) URL.revokeObjectURL(cached.url);
+      const prev = appIcons.get(pkg);
+      if (prev) URL.revokeObjectURL(prev.url);
       appIcons.set(pkg, { v: app.v, url });
-      img.src = url;
-    } catch (_) { img.classList.add('missing'); }
+      if (gen === iconQueueGen) img.src = url;
+    } catch (_) {
+      if (gen === iconQueueGen) img.classList.add('missing');
+    }
+  }
+
+  function iconFor(app, img) {
+    const pkg = String(app.pkg || app.component.split('/')[0]);
+    const cached = appIcons.get(pkg);
+    if (cached && cached.v === app.v) { img.src = cached.url; return; }
+    iconQueue.push({ app, pkg, img, gen: iconQueueGen });
+    pumpIconQueue();
   }
 
   function appButton(app, className) {
@@ -3696,6 +3866,7 @@
 
   function renderLocalApps() {
     if (!homeGrid) return;
+    resetIconQueue();
     const query = (homeQuery?.value || '').trim().toLowerCase();
     const shown = query ? localApps.filter(a => a.name.toLowerCase().includes(query) || a.component.toLowerCase().includes(query)) : localApps;
     const empty = $('local-home-empty');
@@ -3708,13 +3879,13 @@
     list.hidden = !asList;
     index.hidden = !asList || !!query || shown.length < 12;
     if (!asList) {
-      homeGrid.replaceChildren(...shown.map(app => appButton(app, 'local-app')));
-      list.replaceChildren();
-      index.replaceChildren();
+      setChildren(homeGrid, ...shown.map(app => appButton(app, 'local-app')));
+      setChildren(list);
+      setChildren(index);
       requestAnimationFrame(updateMoreHint);
       return;
     }
-    homeGrid.replaceChildren();
+    setChildren(homeGrid);
     const groups = new Map();
     for (const app of [...shown].sort((x, y) => {
       const a = initialOf(x.name), b = initialOf(y.name);
@@ -3738,8 +3909,8 @@
       section.append(head, rows);
       sections.push(section);
     }
-    list.replaceChildren(...sections);
-    index.replaceChildren(...[...groups.keys()].map(letter => {
+    setChildren(list, ...sections);
+    setChildren(index, ...[...groups.keys()].map(letter => {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = letter;
       b.addEventListener('click', () => list.querySelector(`[data-letter="${letter}"]`)?.scrollIntoView?.({ block: 'start' }));
@@ -3789,6 +3960,7 @@
   function clearHomeLaunch() {
     if (!homeLaunch) return;
     clearTimeout(homeLaunch.timer);
+    clearTimeout(homeLaunch.poll);
     homeLaunch.button?.classList.remove('launching');
     homeLaunch = null;
   }
@@ -3849,6 +4021,7 @@
       pendingVideoFrame = null;
       pendingChunks = [];
       localHomeLeaving = true;
+      syncLocalHome(false);
       videoExpectedSince = performance.now();
       if (preferH264) {
         frameRecoverySince = performance.now();
@@ -3871,6 +4044,7 @@
       localHomeShown = false;
       if (localHome) localHome.hidden = true;
       workspace.classList.remove('home-active');
+      syncLocalHome(false);
       updateStatusBar();
       homeGrid?.querySelectorAll('.launching').forEach(b => b.classList.remove('launching'));
       if (homeQuery) homeQuery.value = '';
@@ -3879,15 +4053,19 @@
 
   function clearLocalHome() {
     clearTimeout(leaveTimer);
+    clearTimeout(appsRetryTimer);
+    appsRetryTimer = 0;
+    resetIconQueue();
     clearHomeLaunch();
     homeVideoGeneration++;
     phoneHome = false;
+    sentLocalHome = false;
     finishLeavingHome();
   }
 
   function updateLocalHome() {
     if (!homeModuleReady || !localHome) return;
-    const show = phoneHome && localAppsLoaded && live() && !engineRecovering;
+    const show = phoneHome && localAppsLoaded && !!inputChannel() && !engineRecovering;
     if (show === localHomeShown && !localHomeLeaving) return;
     if (show) {
       clearTimeout(leaveTimer);
@@ -3896,7 +4074,7 @@
       localHomeShown = true;
       localHome.hidden = false;
       workspace.classList.add('home-active');
-      out.send(JSON.stringify({ type: 'local_home', on: true }), ws);
+      syncLocalHome(true);
       homeGrid?.querySelectorAll('.launching').forEach(b => b.classList.remove('launching'));
       paintHomeHead();
       paintHomeWallpaper();
@@ -3909,6 +4087,7 @@
       localHomeShown = false;
       localHome.hidden = true;
       workspace.classList.remove('home-active');
+      syncLocalHome(false);
       updateStatusBar();
     }
   }
@@ -3936,6 +4115,7 @@
   $('settings-close').addEventListener('click', closeSettings);
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (confirmDialog && !confirmDialog.hidden) { closeConfirm(true); return; }
     if (drawer.hidden) return;
     const parent = SETTINGS_PARENTS[settingsPage];
     if (parent) showSettingsPage(parent);
@@ -3964,8 +4144,14 @@
     return soundCodec;
   }
 
+  function canPlaySound() {
+    const Ctor = typeof AudioContext === 'function' ? AudioContext : (typeof webkitAudioContext === 'function' ? webkitAudioContext : null);
+    return !!(Ctor && typeof AudioWorkletNode === 'function');
+  }
+
   // Keep the remote route active when the user mutes playback on this controller.
   async function requestSound() {
+    if (!canPlaySound()) { reportSoundOutputFailure(); return; }
     const codec = await pickSoundCodec();
     if (!live()) return;
     out.send(JSON.stringify({ type: 'audio', enabled: true, codec }));
@@ -3990,7 +4176,7 @@
         return null;
       }
     }
-    if (fromGesture && (soundCtx.state === 'suspended' || soundCtx.state === 'interrupted')) {
+    if ((fromGesture || soundStarted) && (soundCtx.state === 'suspended' || soundCtx.state === 'interrupted')) {
       soundCtx.resume().catch(error => console.debug('Could not resume sound:', error));
     }
     if (soundNode || soundGraph) return soundGraph;
@@ -4020,6 +4206,7 @@
   const startSoundOnGesture = () => { if (!screenLocked && (live() || rtc?.ready)) ensureSoundGraph(true); };
   document.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') startSoundOnGesture(); }, true);
   document.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') startSoundOnGesture(); }, true);
+  document.addEventListener('touchend', startSoundOnGesture, true);
   document.addEventListener('keydown', startSoundOnGesture, true);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !screenLocked && (live() || rtc?.ready) && soundStarted) ensureSoundGraph(true);

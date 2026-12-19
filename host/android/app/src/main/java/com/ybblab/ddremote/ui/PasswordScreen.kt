@@ -55,32 +55,49 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 private enum class PasswordSavePhase { IDLE, VERIFYING, SAVING }
+private enum class PasswordEntryMode { INITIAL, CHANGE }
 
-/** Sets or changes the mandatory password after local owner verification. */
+/** What saving the access password needs from the phone's owner first. */
+internal enum class PasswordOwnerCheck { VERIFY, SAVE_DIRECTLY, NEEDS_SCREEN_LOCK }
+
+/**
+ * A phone with a screen lock always confirms its owner. Without one there is nothing the system can verify, so the
+ * first password is saved directly; changing an existing password still needs a screen lock to verify against.
+ */
+internal fun passwordOwnerCheck(deviceSecure: Boolean?, changing: Boolean): PasswordOwnerCheck = when {
+    deviceSecure == true -> PasswordOwnerCheck.VERIFY
+    changing || deviceSecure == null -> PasswordOwnerCheck.NEEDS_SCREEN_LOCK
+    else -> PasswordOwnerCheck.SAVE_DIRECTLY
+}
+
+private fun Context.isDeviceSecure(): Boolean? =
+    getSystemService(KeyguardManager::class.java)?.isDeviceSecure
+
+/** Sets the mandatory password and checks the owner when the device has a secure screen lock. */
 @Composable
 fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, onNext: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val set by app.lock.isSet.collectAsStateWithLifecycle()
-    var entering by remember { mutableStateOf(false) }
+    var entry by remember { mutableStateOf<PasswordEntryMode?>(null) }
     var phase by remember { mutableStateOf(PasswordSavePhase.IDLE) }
     var saveFailed by remember { mutableStateOf(false) }
     var needsScreenLock by remember { mutableStateOf(false) }
     var verificationSignal by remember { mutableStateOf<CancellationSignal?>(null) }
     var pendingPassword by remember { mutableStateOf<String?>(null) }
     var showCredentialFallback by remember { mutableStateOf(false) }
+    // Each owner check gets a number; a late callback from a cancelled or replaced check must not touch the new one.
+    var verificationRequest by remember { mutableIntStateOf(0) }
     val checkTitle = stringResource(R.string.ui_owner_check)
     val cancelVerification = {
+        verificationRequest++
         verificationSignal?.cancel()
         verificationSignal = null
         pendingPassword = null
         if (phase == PasswordSavePhase.VERIFYING) phase = PasswordSavePhase.IDLE
     }
     DisposableEffect(Unit) {
-        onDispose {
-            verificationSignal?.cancel()
-            verificationSignal = null
-        }
+        onDispose { cancelVerification() }
     }
     LaunchedEffect(phase) {
         showCredentialFallback = false
@@ -90,15 +107,20 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
         }
     }
     val editPassword: () -> Unit = {
-        if (context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true) {
+        if (!app.lock.isSet.value) {
+            entry = PasswordEntryMode.INITIAL
+        } else if (context.isDeviceSecure() == true) {
+            val request = ++verificationRequest
             verificationSignal?.cancel()
             verificationSignal = confirmOwner(
                 context = context,
                 title = checkTitle,
-                onCancelled = { verificationSignal = null },
+                onCancelled = { if (request == verificationRequest) verificationSignal = null },
                 onConfirmed = {
-                    verificationSignal = null
-                    entering = true
+                    if (request == verificationRequest) {
+                        verificationSignal = null
+                        entry = PasswordEntryMode.CHANGE
+                    }
                 },
             )
         } else needsScreenLock = true
@@ -116,10 +138,11 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
         )
     }
 
-    if (entering || (setup && !set)) {
+    if (entry != null || (setup && !set)) {
+        val changing = entry == PasswordEntryMode.CHANGE
         val leaveEntry = {
             cancelVerification()
-            entering = false
+            entry = null
             saveFailed = false
         }
         val goBack = {
@@ -130,7 +153,6 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
         val verifying = phase == PasswordSavePhase.VERIFYING
         BackHandler { if (!saving) goBack() }
         val commitPassword: (String) -> Unit = { password ->
-            val changing = set
             phase = PasswordSavePhase.SAVING
             saveFailed = false
             pendingPassword = null
@@ -138,7 +160,7 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
             scope.launch {
                 try {
                     withContext(Dispatchers.Default) {
-                        app.lock.set(password)
+                        app.lock.set(password, initialOnly = !changing)
                     }
                     app.scope.launch(Dispatchers.IO) {
                         runCatching {
@@ -167,28 +189,33 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
             }
         }
         val requestVerification: (String, Boolean) -> Unit = { password, credentialOnly ->
+            val request = ++verificationRequest
             verificationSignal?.cancel()
             pendingPassword = password
             saveFailed = false
             phase = PasswordSavePhase.VERIFYING
-            verificationSignal = confirmOwner(
+            val signal = confirmOwner(
                 context = context,
                 title = checkTitle,
                 credentialOnly = credentialOnly,
                 onCancelled = {
-                    verificationSignal = null
-                    pendingPassword = null
-                    if (phase == PasswordSavePhase.VERIFYING) phase = PasswordSavePhase.IDLE
+                    if (request == verificationRequest) {
+                        verificationSignal = null
+                        pendingPassword = null
+                        if (phase == PasswordSavePhase.VERIFYING) phase = PasswordSavePhase.IDLE
+                    }
                 },
                 onConfirmed = {
-                    val toSave = pendingPassword ?: password
-                    commitPassword(toSave)
+                    if (request == verificationRequest && phase == PasswordSavePhase.VERIFYING) commitPassword(password)
                 },
             )
+            // confirmOwner may already have finished synchronously (for example when the prompt could not start).
+            if (request == verificationRequest && phase == PasswordSavePhase.VERIFYING) verificationSignal = signal
         }
         PasswordEntry(
-            changing = set,
+            changing = changing,
             setup = setup,
+            ownerCheck = context.isDeviceSecure() == true,
             busy = saving || verifying,
             verifyingFallback = verifying && showCredentialFallback,
             saveFailed = saveFailed,
@@ -199,12 +226,15 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
             onCancelVerify = cancelVerification,
         ) { password ->
             if (phase != PasswordSavePhase.IDLE) return@PasswordEntry
-            if (setup && context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure != true) {
-                needsScreenLock = true
+            if (changing) {
+                commitPassword(password)
                 return@PasswordEntry
             }
-            if (setup) requestVerification(password, false)
-            else commitPassword(password)
+            when (passwordOwnerCheck(context.isDeviceSecure(), changing = app.lock.isSet.value)) {
+                PasswordOwnerCheck.VERIFY -> requestVerification(password, false)
+                PasswordOwnerCheck.SAVE_DIRECTLY -> commitPassword(password)
+                PasswordOwnerCheck.NEEDS_SCREEN_LOCK -> needsScreenLock = true
+            }
         }
         return
     }
@@ -260,6 +290,7 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
 private fun PasswordEntry(
     changing: Boolean,
     setup: Boolean,
+    ownerCheck: Boolean,
     busy: Boolean,
     verifyingFallback: Boolean,
     saveFailed: Boolean,
@@ -391,7 +422,7 @@ private fun PasswordEntry(
             if (setup) SetupFooter(stringResource(message ?: R.string.ui_setup_password_min), warning = message != null)
             else GroupFooter(stringResource(message ?: R.string.ui_password_hint), warning = message != null)
             if (setup) {
-                SetupFooter(stringResource(R.string.ui_setup_password_owner))
+                if (ownerCheck) SetupFooter(stringResource(R.string.ui_setup_password_owner))
                 Spacer(Modifier.height(12.dp))
                 SetupOption(stringResource(R.string.ui_setup_password_guard),
                     stringResource(R.string.ui_setup_password_protection), RemoteIcons.Shield)

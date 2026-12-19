@@ -14,7 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
 
-internal val stableReleaseVersion = Regex("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")
+internal val stableReleaseVersion = Regex("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-easytier(?:\\.([1-9][0-9]*))?)?")
 
 class UpdateFileProvider : FileProvider()
 

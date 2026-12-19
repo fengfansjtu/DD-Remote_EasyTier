@@ -60,7 +60,6 @@ class RemoteHttpServer(
     /** True while the phone has no way to start its engine (wireless debugging off, Shizuku stopped...). */
     private val engineNeedsAccess: () -> Boolean = { false },
     private val onActiveControllersChanged: (List<String>) -> Unit = {},
-    private val onControllerConnected: () -> Unit = {},
     private val onInputDenied: (operation: String, screenInteractive: Boolean) -> Unit = { _, _ -> },
     private val onInputAccepted: () -> Unit = {},
     idleDisplayReleaseMs: Long = DEFAULT_IDLE_DISPLAY_RELEASE_MS,
@@ -120,15 +119,29 @@ class RemoteHttpServer(
     }
     @Volatile private var running = false
     private val engineRecovering = AtomicBoolean(false)
-    private val controllerConnected = AtomicBoolean(false)
     // Owns admission and detachment. Never perform socket, Binder or WebRTC calls under this lock.
     private val sessionLock = Any()
     private val sessionEvents = Executors.newSingleThreadExecutor { task ->
         Thread(task, "remote-session-events").apply { isDaemon = true }
     }
 
+    private val lastPolicySyncAttempt = AtomicLong(0L)
+
+    /** Retries app_policy sync if a background package change invalidated the cached set. */
+    private fun ensurePolicyCurrentAsync() {
+        if (!running || engineRecovering.get()) return
+        val now = SystemClock.elapsedRealtime()
+        val last = lastPolicySyncAttempt.get()
+        if (now - last < 1_500L || !lastPolicySyncAttempt.compareAndSet(last, now)) return
+        runCatching { workers.execute { synchronized(displayLock) { if (running) syncAppPolicy() } } }
+    }
+
     private val frameListener = EngineBridge.FrameListener { frameAtMs, jpeg ->
-        if (!running || !policyIsCurrent() || wsSessions.none { !it.wantsH264 }) return@FrameListener
+        if (!running || wsSessions.none { !it.wantsH264 }) return@FrameListener
+        if (!policyIsCurrent()) {
+            ensurePolicyCurrentAsync()
+            return@FrameListener
+        }
         val packet = ByteArray(9 + jpeg.size)
         packet[0] = 0x01
         ByteBuffer.wrap(packet, 1, 8).putLong(frameAtMs)
@@ -139,7 +152,11 @@ class RemoteHttpServer(
     }
 
     private val h264Listener = EngineBridge.H264Listener { streamId, ptsUs, flags, data ->
-        if (!running || !policyIsCurrent() || wsSessions.none { it.wantsH264 }) return@H264Listener
+        if (!running || wsSessions.none { it.wantsH264 }) return@H264Listener
+        if (!policyIsCurrent()) {
+            ensurePolicyCurrentAsync()
+            return@H264Listener
+        }
         val isKey = (flags and 1) != 0
         var wsPacket: ByteArray? = null
         val homeShown = VirtualHomeState.visible
@@ -233,10 +250,25 @@ class RemoteHttpServer(
         }
     }
 
+    private fun isVirtualHomeActive(status: JSONObject): Boolean {
+        val raw = status.optString("topComponent")
+        if (raw.isNotEmpty()) {
+            val component = ComponentName.unflattenFromString(raw)
+            if (component != null) {
+                val isHome = component.packageName == context.packageName &&
+                    component.className == VirtualHomeActivity::class.java.name
+                if (!isHome && VirtualHomeState.visible) VirtualHomeState.set(false)
+                return isHome
+            }
+        }
+        return VirtualHomeState.visible
+    }
+
     private fun putDisplayInfo(status: JSONObject) {
+        val homeVisible = isVirtualHomeActive(status)
         filterEngineStatus(status)
         status.put("custom", displaySettings.saved() != null)
-            .put("home", VirtualHomeState.visible)
+            .put("home", homeVisible)
         putPhoneIdentity(status)
         putWallpaperInfo(status)
     }
@@ -478,6 +510,7 @@ class RemoteHttpServer(
     }
 
     private val policyListener = AppPolicyStore.PolicyListener {
+        cachedApps = null
         val previous = appliedPackages
         if (previous != null && !appPolicy.allowedPackages().containsAll(previous)) {
             endSessions(wsSessions.toList(), CLOSE_LOCKED, "locked")
@@ -492,7 +525,11 @@ class RemoteHttpServer(
     }
 
     // Installing, removing or updating an app changes what the desktop shows; controllers then fetch the list once.
-    private val appsChangedNotice = Runnable { announceAppsChanged() }
+    private val appsChangedNotice = Runnable {
+        cachedApps = null
+        appIconCache.clear()
+        announceAppsChanged()
+    }
     private val packageReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             networkHandler.removeCallbacks(appsChangedNotice)
@@ -919,7 +956,6 @@ class RemoteHttpServer(
             control.startWriter("remote-ws-control")
             if (reused && session.wantsH264) requestKeyFrame()
             idleTracker.markActive()
-            reportControllerConnected()
             notifyActiveControllers()
             workers.execute {
                 if (session.canUseSession() && ensureDisplayReady()) {
@@ -1339,11 +1375,19 @@ class RemoteHttpServer(
                         .also(::filterEngineStatus)
                 }.getOrElse { JSONObject().put("ok", false).put("error", "engine_unavailable") }
             }
+            if (reply.optBoolean("ok")) onAppOpening()
             reply.put("type", "launch_result")
             if (msg.has("requestId")) reply.put("requestId", msg.optLong("requestId"))
             reply
         }
         else -> null
+    }
+
+    /** An app was launched or brought forward: resume video immediately instead of waiting for home pause. */
+    private fun onAppOpening() {
+        wsSessions.forEach { it.localHome = false }
+        requestKeyFrame()
+        networkHandler.postDelayed({ if (running) requestKeyFrame() }, 450L)
     }
 
     /** A controller connected now, for the phone's own screen, with the app it has open, if any. */
@@ -1439,10 +1483,6 @@ class RemoteHttpServer(
     private fun notifyActiveControllers() {
         val names = activeSessions().map { it.deviceName }.distinct()
         runCatching { onActiveControllersChanged(names) }
-    }
-
-    private fun reportControllerConnected() {
-        if (controllerConnected.compareAndSet(false, true)) onControllerConnected()
     }
 
     /** Called under sessionLock. Transport may begin only after startAudit completes. */
@@ -1687,7 +1727,6 @@ class RemoteHttpServer(
             }
             if (started) {
                 idleTracker.markActive()
-                reportControllerConnected()
                 notifyActiveControllers()
             }
             accepted
@@ -1711,6 +1750,7 @@ class RemoteHttpServer(
                 check(ensureDisplayReady(launchHome = false))
                 if (!requireNotNull(session).canUseSession()) return sessionEnded(session)
                 val result = bridge.call(JSONObject().put("op", "open_task").put("id", body.getInt("id")).put("component", component)).json
+                if (result.optBoolean("ok")) onAppOpening()
                 json(if (result.optBoolean("ok")) 200 else 409, result)
             }
             request.method == "GET" && request.path == "/api/frame" -> {
@@ -1759,7 +1799,9 @@ class RemoteHttpServer(
                 require(allowedComponents().contains(component))
                 check(ensureDisplayReady(launchHome = false))
                 if (!requireNotNull(session).canUseSession()) return sessionEnded(session)
-                engine(JSONObject().put("op", "launch").put("component", component), device, component)
+                engine(JSONObject().put("op", "launch").put("component", component), device, component).also {
+                    if (it.status == 200) onAppOpening()
+                }
             }
             request.method == "POST" && request.path in setOf("/api/tap", "/api/touch", "/api/swipe", "/api/key", "/api/text") -> {
                 val body = bodyJson(request)
@@ -1870,24 +1912,32 @@ class RemoteHttpServer(
                 image.recycle()
             }
         }.getOrNull() ?: return null
-        if (appIconCache.size >= 100) appIconCache.clear()
+        if (appIconCache.size >= 400) appIconCache.clear()
         appIconCache[packageName] = bytes
         return bytes
     }
 
+    private data class CachedApps(val packages: Set<String>, val locale: java.util.Locale, val payload: String)
+    @Volatile private var cachedApps: CachedApps? = null
+
     private fun apps(): JSONArray {
+        val allowed = appPolicy.allowedPackages()
+        val locale = java.util.Locale.getDefault()
+        cachedApps?.takeIf { it.packages == allowed && it.locale == locale }?.let {
+            return JSONArray(it.payload)
+        }
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val items = pm.queryIntentActivities(intent, 0)
             .filter {
                 it.activityInfo.packageName != context.packageName &&
-                    appPolicy.isPackageAllowed(it.activityInfo.packageName)
+                    allowed.contains(it.activityInfo.packageName)
             }
             .map { Pair(it.loadLabel(pm).toString(), ComponentName(it.activityInfo.packageName, it.activityInfo.name).flattenToString()) }
             .distinctBy { it.second }
-            .sortedWith(compareBy(java.text.Collator.getInstance()) { it.first })
+            .sortedWith(compareBy(java.text.Collator.getInstance(locale)) { it.first })
             .toMutableList()
-        if (appPolicy.isPackageAllowed(context.packageName)) {
+        if (allowed.contains(context.packageName)) {
             context.selfTestComponent()?.let {
                 items.add(Pair(context.getString(R.string.self_test), it.flattenToString()))
             }
@@ -1899,6 +1949,8 @@ class RemoteHttpServer(
                 val version = runCatching { pm.getPackageInfo(pkg, 0).lastUpdateTime }.getOrDefault(0L)
                 put(JSONObject().put("name", name).put("component", component).put("pkg", pkg).put("v", version))
             }
+        }.also {
+            cachedApps = CachedApps(allowed, locale, it.toString())
         }
     }
 

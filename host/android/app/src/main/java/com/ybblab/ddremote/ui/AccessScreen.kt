@@ -129,9 +129,10 @@ fun AccessContent(
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
     val developer = remember(refresh) { isDeveloperOptionsEnabled(context) }
-    val batteryUnrestricted = remember(refresh) {
-        runCatching { context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true }
-            .getOrDefault(false)
+    val batteryUnrestricted = remember(refresh) { isBatteryUnrestricted(context) }
+    var showBatteryWarning by rememberSaveable { mutableStateOf(false) }
+    if (showBatteryWarning && !batteryUnrestricted) {
+        BatteryRestrictionDialog { showBatteryWarning = false }
     }
     val shizuku = state.shizuku
     val steps = when (method) {
@@ -356,7 +357,10 @@ fun AccessContent(
                         title = stringResource(R.string.ui_battery_title),
                         subtitle = stringResource(R.string.ui_battery_desc),
                         leading = { IconTile(RemoteIcons.Battery) },
-                        onClick = { openBatterySettings(context) },
+                        onClick = {
+                            if (batteryUnrestricted) openBatterySettings(context)
+                            else showBatteryWarning = true
+                        },
                     ) {
                         StatusPill(
                             text = stringResource(if (batteryUnrestricted) R.string.ui_battery_ok else R.string.ui_battery_restricted),
@@ -365,7 +369,6 @@ fun AccessContent(
                         Chevron()
                     }
                 }
-                if (!batteryUnrestricted) GroupFooter(stringResource(R.string.ui_battery_footer))
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -592,13 +595,45 @@ internal fun openAppSettings(context: Context) {
     }
 }
 
-internal fun openBatterySettings(context: Context) {
-    val opened = runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        )
-        true
-    }.getOrDefault(false)
-    if (!opened) openAppSettings(context)
+internal fun isBatteryUnrestricted(context: Context): Boolean =
+    context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+@Composable
+internal fun BatteryRestrictionDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ui_battery_warning_title), style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Text(
+                stringResource(if (settingsUnavailable) R.string.ui_battery_manual else R.string.ui_battery_warning),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (settingsUnavailable || openBatterySettings(context, appFirst = true)) onDismiss()
+                else settingsUnavailable = true
+            }) {
+                Text(stringResource(if (settingsUnavailable) R.string.action_done else R.string.ui_open_settings))
+            }
+        },
+        dismissButton = {
+            if (!settingsUnavailable) TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.ui_battery_later))
+            }
+        },
+    )
+}
+
+private fun openBatterySettings(context: Context, appFirst: Boolean = false): Boolean {
+    val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+    val batteryList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    val destinations = if (appFirst) listOf(appDetails, batteryList) else listOf(batteryList, appDetails)
+    return destinations.any { intent ->
+        runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }.isSuccess
+    }
 }

@@ -10,7 +10,7 @@
 #include <sys/prctl.h>
 #include <unistd.h>
 
-enum { SHELL_ID = 2000, INET_GROUP = 3003 };
+enum { SHELL_ID = 2000, SYSTEM_ID = 1000, INET_GROUP = 3003, MAX_SHELL_GROUPS = 64 };
 static const char SHELL_SECONTEXT[] = "u:r:shell:s0";
 // The Android ADB shell's supplementary groups, including inet for network access.
 static const gid_t shell_groups[] = {
@@ -19,15 +19,16 @@ static const gid_t shell_groups[] = {
 enum { SHELL_GROUP_COUNT = sizeof(shell_groups) / sizeof(shell_groups[0]) };
 
 static bool has_shell_groups(void) {
-    // A profile already running as shell may include the primary group or omit optional groups.
-    gid_t groups[SHELL_GROUP_COUNT + 1];
-    int count = getgroups(SHELL_GROUP_COUNT + 1, groups);
+    // Android releases and OEMs may add or omit optional shell supplementary groups.
+    // Query the actual count first, require inet, and reject root or system groups.
+    int count = getgroups(0, NULL);
+    if (count <= 0 || count > MAX_SHELL_GROUPS) return false;
+    gid_t groups[MAX_SHELL_GROUPS];
+    count = getgroups(count, groups);
+    if (count <= 0) return false;
     bool has_inet = false;
     for (int i = 0; i < count; i++) {
-        if (groups[i] == SHELL_ID) continue;
-        size_t j = 0;
-        while (j < SHELL_GROUP_COUNT && groups[i] != shell_groups[j]) j++;
-        if (j == SHELL_GROUP_COUNT) return false;
+        if (groups[i] < SYSTEM_ID || groups[i] == SYSTEM_ID) return false;
         if (groups[i] == INET_GROUP) has_inet = true;
     }
     return has_inet;

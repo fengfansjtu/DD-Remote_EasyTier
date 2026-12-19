@@ -371,9 +371,11 @@ jobs:
 
           (
             cd dist
-            files=$(find . -maxdepth 1 -type f ! -name SHA256SUMS -exec basename {} \; | sort)
+            files=$(find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name release.json -exec basename {} \; | sort)
             printf '%s\n' "$files" | xargs sha256sum > SHA256SUMS
           )
+          python3 scripts/release-manifest.py . dist
+          test -s dist/release.json
 
           if [ "$signing_mode" = "repository-secret" ]; then
             sig_note_en="Signed with repository release keystore (\`SIGNING_KEYSTORE_BASE64\`)."
@@ -383,17 +385,23 @@ jobs:
             sig_note_zh="使用本次 CI 临时生成的发布密钥签名（仓库未配置 \`SIGNING_KEYSTORE_BASE64\` Secret）。"
           fi
 
+          notes_zh=$(jq -r '.notes.zh' dist/release.json)
+          notes_en=$(jq -r '.notes.en' dist/release.json)
+
           printf '%s\n' \
             "## DD-Remote EasyTier \`$tag\`" \
             "" \
-            "### Highlights / 更新亮点" \
-            "- Replaced Tailscale (\`tsnet\` / Tailcat) with embedded userspace **EasyTier v2.7.1** (\`no_tun = true\`, \`smoltcp\`) across Android Host, Android Controller, and desktop controllers." \
-            "- Uses side-by-side Android package IDs (\`com.ybblab.ddremote.easytier\` for Host and \`com.ybblab.ddremote.controller.easytier\` for Controller) so builds install alongside official DD-Remote without overwriting it." \
-            "- Built-in verified Mainland China EasyTier default public nodes:" \
-            "  - \`tcp://183.230.36.171:11010\`" \
-            "  - \`tcp://et1.fuis.top:11010\`" \
-            "  - \`tcp://easytier.weiai.org.cn:11010\`" \
-            "  - \`wss://bja-etpbc.teleseon.cn\`" \
+            "### 更新说明" \
+            "$notes_zh" \
+            "" \
+            "### What's Changed" \
+            "$notes_en" \
+            "" \
+            "### Built-in EasyTier Nodes / 内置中国大陆默认公共节点" \
+            "- \`tcp://183.230.36.171:11010\`" \
+            "- \`tcp://et1.fuis.top:11010\`" \
+            "- \`tcp://easytier.weiai.org.cn:11010\`" \
+            "- \`wss://bja-etpbc.teleseon.cn\`" \
             "" \
             "### Android Signing Certificate / Android 签名证书 SHA-256" \
             "- $sig_note_en" \

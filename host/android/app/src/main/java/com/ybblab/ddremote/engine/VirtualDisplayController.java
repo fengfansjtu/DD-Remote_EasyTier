@@ -114,6 +114,32 @@ final class VirtualDisplayController {
     private static final ComponentName HOME = new ComponentName(EngineMain.PACKAGE, "com.ybblab.ddremote.VirtualHomeActivity");
     private volatile int displayId = -1;
     private volatile Set<String> allowedPackages = Set.of();
+    private volatile String permissionControllerPackage;
+    private volatile boolean permissionControllerResolved;
+
+    private String permissionControllerPackage() {
+        if (!permissionControllerResolved) {
+            permissionControllerResolved = true;
+            try {
+                android.content.pm.PackageManager pm = resolveContext().getPackageManager();
+                Object name = android.content.pm.PackageManager.class
+                        .getMethod("getPermissionControllerPackageName")
+                        .invoke(pm);
+                if (name instanceof String && !((String) name).isEmpty()) {
+                    permissionControllerPackage = (String) name;
+                } else {
+                    android.content.pm.ResolveInfo info = pm.resolveActivity(
+                            new android.content.Intent("android.content.pm.action.REQUEST_PERMISSIONS"),
+                            android.content.pm.PackageManager.MATCH_SYSTEM_ONLY);
+                    permissionControllerPackage = info != null && info.activityInfo != null
+                            ? info.activityInfo.packageName : null;
+                }
+            } catch (Throwable ignored) {
+                permissionControllerPackage = null;
+            }
+        }
+        return permissionControllerPackage;
+    }
 
     synchronized boolean setAllowedPackages(Set<String> packages) {
         boolean removed = !packages.containsAll(allowedPackages);
@@ -123,7 +149,7 @@ final class VirtualDisplayController {
     }
 
     private boolean allowedContent() {
-        return DisplayContentInspector.isAllowedContent(displayId, allowedPackages, HOME);
+        return DisplayContentInspector.isAllowedContent(displayId, allowedPackages, HOME, permissionControllerPackage());
     }
 
     Set<String> audioPackages(ActivityManager manager) {
@@ -211,20 +237,28 @@ final class VirtualDisplayController {
                     surfaceTee.setH264Size(encW, encH);
                     if (surfaceTee.setH264Target(enc.getInputSurface())) {
                         h264Encoder = enc;
+                        encodedWidth = encW;
+                        encodedHeight = encH;
                     } else {
                         Log.w(TAG, "SurfaceTee rejected H.264 target surface, falling back to JPEG");
                         try { enc.close(); } catch (Throwable ignored) {}
                         h264Encoder = null;
+                        encodedWidth = 0;
+                        encodedHeight = 0;
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "H.264 encoder unavailable, keeping JPEG stream", t);
                     h264Encoder = null;
+                    encodedWidth = 0;
+                    encodedHeight = 0;
                 }
             }
             if (!h264Enabled && h264Encoder != null) {
                 surfaceTee.setH264Target(null);
                 try { h264Encoder.close(); } catch (Throwable ignored) {}
                 h264Encoder = null;
+                encodedWidth = 0;
+                encodedHeight = 0;
             }
             surfaceTee.setJpegContinuous(jpegEnabled || h264Encoder == null);
             if (h264Enabled && h264Encoder != null) {
@@ -622,6 +656,8 @@ final class VirtualDisplayController {
             if (oldTee != null) oldTee.setH264Target(null);
             try { if (h264Encoder != null) h264Encoder.close(); } catch (Throwable ignored) {}
             h264Encoder = null;
+            encodedWidth = 0;
+            encodedHeight = 0;
             h264CodecString = "";
             display.resize(newWidth, newHeight, density);
             this.density = density;
@@ -649,6 +685,10 @@ final class VirtualDisplayController {
                 try { pipe.store.close(); } catch (Throwable ignored) {}
                 try { pipe.thread.quitSafely(); } catch (Throwable ignored) {}
             }
+            // If display.resize() failed after tearing down h264Encoder, restore streaming on the surviving display.
+            if (surfaceTee != null && getDisplayId() > Display.DEFAULT_DISPLAY) {
+                try { setStreamConfig(streamEnabled, h264StreamEnabled); } catch (Throwable ignored) {}
+            }
             return fail("resize: " + safeMessage(t));
         }
     }
@@ -656,15 +696,23 @@ final class VirtualDisplayController {
 
     private volatile int streamFps = 60;
     private volatile int streamBitRate = 0;
+    private volatile int encodedWidth = 0;
+    private volatile int encodedHeight = 0;
 
     /** Frame cap (frames per second) and target bitrate of the H.264 stream; 0 bitrate means the default. */
     private volatile int streamScalePermille = 1000;
 
     int streamId() { return h264StreamId; }
 
-    int streamWidth() { return even(width * streamScalePermille / 1000); }
+    int streamWidth() {
+        int ew = encodedWidth;
+        return h264Encoder != null && ew > 0 ? ew : even(width * streamScalePermille / 1000);
+    }
 
-    int streamHeight() { return even(height * streamScalePermille / 1000); }
+    int streamHeight() {
+        int eh = encodedHeight;
+        return h264Encoder != null && eh > 0 ? eh : even(height * streamScalePermille / 1000);
+    }
 
     private static int even(int v) { return Math.max(2, v & ~1); }
 
@@ -681,6 +729,8 @@ final class VirtualDisplayController {
             surfaceTee.setH264Target(null);
             try { h264Encoder.close(); } catch (Throwable ignored) {}
             h264Encoder = null;
+            encodedWidth = 0;
+            encodedHeight = 0;
             h264CodecString = "";
             setStreamQuality(fps, bitRate, scale);
             setStreamConfig(streamEnabled, h264StreamEnabled);
@@ -1203,7 +1253,8 @@ final class VirtualDisplayController {
         backWatch.execute(() -> {
             SystemClock.sleep(BACK_SETTLE_MS);
             if (pictureMark() != before || inputSerial != serial || getDisplayId() != id) return;
-            ComponentName top = DisplayContentInspector.allowedForeground(id, allowedPackages, HOME);
+            ComponentName top = DisplayContentInspector.allowedForeground(
+                    id, allowedPackages, HOME, permissionControllerPackage());
             if (top == null || top.equals(HOME)) return;
             try {
                 launchHome();
@@ -1384,7 +1435,8 @@ final class VirtualDisplayController {
         inputPackage = null;
         inputUid = -1;
         if (!keepDisplayInteractive("input")) return fail("virtual display is not interactive");
-        ComponentName foreground = DisplayContentInspector.allowedForeground(targetDisplayId, allowedPackages, HOME);
+        ComponentName foreground = DisplayContentInspector.allowedForeground(
+                targetDisplayId, allowedPackages, HOME, permissionControllerPackage());
         if (foreground == null) return fail("app_not_allowed");
         try {
             inputPackage = foreground.getPackageName();
@@ -1739,16 +1791,33 @@ final class VirtualDisplayController {
             if (planes == null || planes.length == 0) return null;
             ByteBuffer buffer = planes[0].getBuffer().duplicate();
             buffer.rewind();
-            int pixelStride = planes[0].getPixelStride();
+            int pixelStride = Math.max(planes[0].getPixelStride(), 1);
             int rowStride = planes[0].getRowStride();
-            int rowPadding = rowStride - pixelStride * width;
-            int bitmapWidth = width + Math.max(rowPadding / Math.max(pixelStride, 1), 0);
-            Bitmap source = Bitmap.createBitmap(bitmapWidth, height, Bitmap.Config.ARGB_8888);
-            source.copyPixelsFromBuffer(buffer);
-            if (bitmapWidth != width) {
-                Bitmap cropped = Bitmap.createBitmap(source, 0, 0, width, height);
-                source.recycle();
-                source = cropped;
+            int rowBytes = width * pixelStride;
+            int rowPadding = Math.max(0, rowStride - rowBytes);
+            int bitmapWidth = width + rowPadding / pixelStride;
+            Bitmap source;
+            long fullPaddedBytes = (long) bitmapWidth * height * pixelStride;
+            if (rowPadding == 0 || (rowPadding % pixelStride == 0 && buffer.remaining() >= fullPaddedBytes)) {
+                source = Bitmap.createBitmap(bitmapWidth, height, Bitmap.Config.ARGB_8888);
+                source.copyPixelsFromBuffer(buffer);
+                if (bitmapWidth != width) {
+                    Bitmap cropped = Bitmap.createBitmap(source, 0, 0, width, height);
+                    source.recycle();
+                    source = cropped;
+                }
+            } else {
+                // Some gralloc drivers omit trailing rowPadding on the last row; copy tightly packed rows.
+                byte[] packed = new byte[rowBytes * height];
+                int limit = buffer.limit();
+                for (int row = 0; row < height; row++) {
+                    int srcOffset = row * rowStride;
+                    if (srcOffset + rowBytes > limit) break;
+                    buffer.position(srcOffset);
+                    buffer.get(packed, row * rowBytes, rowBytes);
+                }
+                source = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                source.copyPixelsFromBuffer(ByteBuffer.wrap(packed));
             }
             int targetWidth = Math.min(width, Math.max(maxWidth, 1));
             int targetHeight = Math.max(1, Math.round(height * (targetWidth / (float) width)));

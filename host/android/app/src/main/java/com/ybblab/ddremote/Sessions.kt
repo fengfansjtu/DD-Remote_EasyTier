@@ -3,20 +3,18 @@
 
 package com.ybblab.ddremote
 
-import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.ybblab.ddremote.access.AccessMethod
 import com.ybblab.ddremote.adb.NetworkAdb
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,6 +37,8 @@ class Sessions(private val app: RemoteApp) {
     private val prefs = app.getSharedPreferences(RemoteService.PREFS, Context.MODE_PRIVATE)
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_USER_ENABLED, false))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+    private val _batteryRequest = Channel<Unit>(Channel.CONFLATED)
+    internal val batteryRequests = _batteryRequest.receiveAsFlow()
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
     private val _engineRunning = MutableStateFlow(false)
@@ -55,11 +55,12 @@ class Sessions(private val app: RemoteApp) {
     /** Explicit owner toggle from the Home switch: turning off tears down server, virtual display, and EasyTier. */
     fun setEnabled(on: Boolean) {
         if (_enabled.value == on && (!on || RemoteService.state == RemoteService.State.RUNNING)) return
+        val newlyEnabled = on && !_enabled.value
         prefs.edit().putBoolean(KEY_USER_ENABLED, on).apply()
         _enabled.value = on
         _problem.value = null
         if (on) {
-            if (app.easytier.enabled) askToRunUnrestricted()
+            if (newlyEnabled) requestBatteryExemption()
             if (app.lock.isSet.value && app.easytier.enabled) app.easytier.start()
             nextTryAt = 0L
             failures = 0
@@ -172,21 +173,8 @@ class Sessions(private val app: RemoteApp) {
         return problem
     }
 
-    /**
-     * Doze cuts an optimized app off the network while the phone lies still, so a remote device can no longer
-     * reach it. Ask once, when the owner turns remote on with cross-network access; the Settings row stays.
-     */
-    @SuppressLint("BatteryLife") // Remote access must stay reachable while the phone is idle.
-    private fun askToRunUnrestricted() {
-        val power = app.getSystemService(PowerManager::class.java) ?: return
-        if (power.isIgnoringBatteryOptimizations(app.packageName) || prefs.getBoolean(KEY_ASKED_UNRESTRICTED, false)) return
-        prefs.edit().putBoolean(KEY_ASKED_UNRESTRICTED, true).apply()
-        runCatching {
-            app.startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
+    internal fun requestBatteryExemption() {
+        if (_enabled.value) _batteryRequest.trySend(Unit)
     }
 
     /** 10 s after the first failure, doubling up to 80 s. */
@@ -286,7 +274,6 @@ class Sessions(private val app: RemoteApp) {
 
     private companion object {
         const val KEY_USER_ENABLED = "user_enabled"
-        private const val KEY_ASKED_UNRESTRICTED = "asked_unrestricted_battery"
         const val REOFFER_MS = 5_000L
         const val RETRY_MS = 10_000L
     }

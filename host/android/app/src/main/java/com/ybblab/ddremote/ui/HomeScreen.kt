@@ -77,7 +77,8 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Unit, onOpenDevices: () -> Unit,
-               onOpenDevice: (String) -> Unit, onOpenLog: () -> Unit, onOpenAccess: () -> Unit, onOpenPassword: () -> Unit) {
+               onOpenDevice: (String) -> Unit, onOpenLog: () -> Unit, onOpenAccess: () -> Unit, onOpenPassword: () -> Unit,
+               batteryUnrestricted: Boolean = true, onFixBattery: () -> Unit = {}) {
     val context = LocalContext.current
     val snapshot by app.sessions.snapshot.collectAsStateWithLifecycle()
     val remoteEnabled by app.sessions.enabled.collectAsStateWithLifecycle()
@@ -180,6 +181,20 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
                     onFixNotifications = fixNotifications,
                     onCopyName = { copy(context, name, R.string.ui_copied) },
                 )
+            }
+
+            if (locked && remoteEnabled && !batteryUnrestricted) {
+                Card(Modifier.padding(top = 10.dp)) {
+                    ListRow(
+                        title = stringResource(R.string.ui_battery_warning_title),
+                        subtitle = stringResource(R.string.ui_battery_desc),
+                        leading = { IconTile(RemoteIcons.Battery) },
+                        onClick = onFixBattery,
+                    ) {
+                        StatusPill(stringResource(R.string.ui_battery_restricted), StatusWarning)
+                        Chevron()
+                    }
+                }
             }
 
             // Two everyday doors, side by side: matched height, compact icon tile, title and optional today's count.

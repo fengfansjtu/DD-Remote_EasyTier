@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Process;
 import android.os.UserHandle;
+import android.util.Log;
 import android.view.Display;
 
 import java.lang.reflect.Method;
@@ -16,12 +17,14 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Reads ActivityTaskManager root tasks per display to confirm task isolation and detect physical-screen leaks. */
 final class DisplayContentInspector {
+    private static final String TAG = "DisplayContentInspector";
     private static final int MAX_AUDIO_TASKS = 256;
 
     private DisplayContentInspector() {}
@@ -82,7 +85,80 @@ final class DisplayContentInspector {
         boolean matches = tasksOnDisplay(displayId).stream().anyMatch(task -> task.id == taskId && component.equals(task.component));
         if (!matches) return false;
         Method remove = Class.forName("android.app.IActivityTaskManager").getMethod("removeTask", int.class);
-        return Boolean.TRUE.equals(remove.invoke(taskManager(), taskId));
+        boolean removed = Boolean.TRUE.equals(remove.invoke(taskManager(), taskId));
+        if (!removed) return false;
+        String pkg = component.getPackageName();
+        if (shouldForceStopPackage(pkg, home.getPackageName(), hasOtherTaskForPackageOnDisplay(displayId, pkg, taskId),
+                hasVisibleTaskOnDefaultDisplay(pkg))) {
+            forceStopPackage(pkg);
+        }
+        return true;
+    }
+
+    static boolean shouldForceStopPackage(
+            String packageName,
+            String homePackageName,
+            boolean hasRemainingTaskOnVirtualDisplay,
+            boolean hasVisibleTaskOnDefaultDisplay
+    ) {
+        return packageName != null
+                && !packageName.isEmpty()
+                && !packageName.equals(homePackageName)
+                && !hasRemainingTaskOnVirtualDisplay
+                && !hasVisibleTaskOnDefaultDisplay;
+    }
+
+    private static boolean hasOtherTaskForPackageOnDisplay(int displayId, String packageName, int excludeTaskId) {
+        try {
+            for (Task task : tasksOnDisplay(displayId)) {
+                if (task.id != excludeTaskId && packageName.equals(task.component.getPackageName())) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean hasVisibleTaskOnDefaultDisplay(String packageName) {
+        try {
+            List<?> roots = rootTasks(Display.DEFAULT_DISPLAY);
+            if (roots == null) return false;
+            for (Object root : roots) {
+                if (root == null) continue;
+                Class<?> type = root.getClass();
+                if (type.getField("displayId").getInt(root) != Display.DEFAULT_DISPLAY) continue;
+                if (!type.getField("visible").getBoolean(root)) continue;
+                ComponentName base = (ComponentName) type.getField("baseActivity").get(root);
+                ComponentName top = (ComponentName) type.getField("topActivity").get(root);
+                if (packageName.equals(packageName(base)) || packageName.equals(packageName(top))) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static void forceStopPackage(String packageName) {
+        try {
+            int userId = (int) UserHandle.class.getMethod("getIdentifier").invoke(Process.myUserHandle());
+            Object am = ActivityManager.class.getMethod("getService").invoke(null);
+            if (am != null) {
+                am.getClass().getMethod("forceStopPackage", String.class, int.class).invoke(am, packageName, userId);
+                return;
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "IActivityManager.forceStopPackage failed for " + packageName + ", falling back to am", error);
+        }
+        try {
+            java.lang.Process process = new ProcessBuilder("/system/bin/am", "force-stop", packageName)
+                    .redirectErrorStream(true)
+                    .start();
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "am force-stop failed for " + packageName, error);
+        }
     }
 
     /** Brings a task already on the virtual display back to the front, as a phone's recents screen does. */
@@ -128,31 +204,49 @@ final class DisplayContentInspector {
         return -1;
     }
 
+    enum RootTaskDecision { ALLOW, SKIP, DENY }
+
     /** A drawn task is permitted only when both its visible activity and its task origin are known. */
-    static boolean isAllowedContent(int displayId, Set<String> packages, ComponentName home) {
-        return allowedForeground(displayId, packages, home) != null;
+    static boolean isAllowedContent(int displayId, Set<String> packages, ComponentName home, String systemDialogPackage) {
+        return allowedForeground(displayId, packages, home, systemDialogPackage) != null;
     }
 
-    static ComponentName allowedForeground(int displayId, Set<String> packages, ComponentName home) {
+    static ComponentName allowedForeground(int displayId, Set<String> packages, ComponentName home, String systemDialogPackage) {
         if (displayId <= Display.DEFAULT_DISPLAY) return null;
         try {
             List<?> roots = rootTasks(displayId);
             if (roots == null) return null;
+            boolean hasAllowedNonDialogTask = false;
+            for (Object root : roots) {
+                if (root == null) continue;
+                Class<?> type = root.getClass();
+                if (type.getField("displayId").getInt(root) != displayId) return null;
+                ComponentName base = (ComponentName) type.getField("baseActivity").get(root);
+                if (isAllowedActivity(base, packages, home) && !home.equals(base)) {
+                    hasAllowedNonDialogTask = true;
+                    break;
+                }
+            }
             ComponentName foreground = null;
             for (Object root : roots) {
+                if (root == null) continue;
                 Class<?> type = root.getClass();
                 if (type.getField("displayId").getInt(root) != displayId) return null;
                 if (!type.getField("visible").getBoolean(root)) continue;
                 ComponentName base = (ComponentName) type.getField("baseActivity").get(root);
                 ComponentName top = (ComponentName) type.getField("topActivity").get(root);
-                if (!isAllowedActivity(base, packages, home) || !isAllowedActivity(top, packages, home)) {
-                    return null;
-                }
-                if (foreground == null) foreground = top;
+                int count = activities(root);
                 int[] children = (int[]) type.getField("childTaskIds").get(root);
-                if (children == null || children.length != 1 || children[0] != type.getField("taskId").getInt(root)) {
-                    return null;
-                }
+                String[] childNames = childTaskNames(type, root);
+                RootTaskDecision decision = evaluateVisibleRootTask(
+                        packageName(base), className(base),
+                        packageName(top), className(top),
+                        count, children, childNames, packages,
+                        home.getPackageName(), home.getClassName(),
+                        systemDialogPackage, hasAllowedNonDialogTask);
+                if (decision == RootTaskDecision.DENY) return null;
+                if (decision == RootTaskDecision.SKIP) continue;
+                if (foreground == null) foreground = top;
             }
             return foreground;
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -160,20 +254,102 @@ final class DisplayContentInspector {
         }
     }
 
+    private static String[] childTaskNames(Class<?> type, Object root) {
+        try {
+            Object value = type.getField("childTaskNames").get(root);
+            return value instanceof String[] ? (String[]) value : null;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String className(ComponentName component) {
+        return component == null ? null : component.getClassName();
+    }
+
+    static RootTaskDecision evaluateVisibleRootTask(
+            String basePackage,
+            String baseClass,
+            String topPackage,
+            String topClass,
+            int activityCount,
+            int[] childTaskIds,
+            String[] childTaskNames,
+            Set<String> packages,
+            String homePackage,
+            String homeClass,
+            String systemDialogPackage,
+            boolean hasAllowedNonDialogTask
+    ) {
+        // Ignore empty organizer/container root tasks that host no activities on screen.
+        if (activityCount <= 0 && basePackage == null && topPackage == null) {
+            return RootTaskDecision.SKIP;
+        }
+        // Multi-child containers (tablets / foldables / desktop windowing): allow only if every child task
+        // is explicitly identified and permitted; deny if names are missing or any child is unapproved.
+        if (childTaskIds != null && childTaskIds.length > 1) {
+            if (childTaskNames == null || childTaskNames.length != childTaskIds.length) {
+                return RootTaskDecision.DENY;
+            }
+            for (String childName : childTaskNames) {
+                if (childName == null || childName.isEmpty()) return RootTaskDecision.DENY;
+                int slash = childName.indexOf('/');
+                String childPkg = slash > 0 ? childName.substring(0, slash) : childName;
+                String childCls = slash > 0 && slash + 1 < childName.length() ? childName.substring(slash + 1) : null;
+                if (childCls != null && childCls.startsWith(".")) childCls = childPkg + childCls;
+                boolean childAllowed = isAllowedActivity(childPkg, childCls, packages, homePackage, homeClass);
+                boolean childSystemDialog = hasAllowedNonDialogTask
+                        && systemDialogPackage != null && !systemDialogPackage.isEmpty()
+                        && systemDialogPackage.equals(childPkg);
+                if (!childAllowed && !childSystemDialog) {
+                    return RootTaskDecision.DENY;
+                }
+            }
+        }
+        boolean baseAllowed = isAllowedActivity(basePackage, baseClass, packages, homePackage, homeClass);
+        boolean topAllowed = isAllowedActivity(topPackage, topClass, packages, homePackage, homeClass);
+        if (baseAllowed && topAllowed) {
+            return RootTaskDecision.ALLOW;
+        }
+        boolean topIsSystemDialog = systemDialogPackage != null && !systemDialogPackage.isEmpty()
+                && systemDialogPackage.equals(topPackage);
+        if (topIsSystemDialog && (baseAllowed
+                || (hasAllowedNonDialogTask && systemDialogPackage.equals(basePackage)))) {
+            return RootTaskDecision.ALLOW;
+        }
+        return RootTaskDecision.DENY;
+    }
+
+    static int leafTaskId(int taskId, int[] childTaskIds) {
+        if (childTaskIds == null || childTaskIds.length == 0) {
+            return taskId > 0 ? taskId : -1;
+        }
+        // Only a single-task leaf can be safely managed; removing a multi-child container could close other tasks.
+        return childTaskIds.length == 1 && childTaskIds[0] > 0 ? childTaskIds[0] : -1;
+    }
+
     private static boolean isAllowedActivity(ComponentName component, Set<String> packages, ComponentName home) {
         return component != null && (component.equals(home) || packages.contains(component.getPackageName()));
+    }
+
+    private static boolean isAllowedActivity(
+            String pkg, String cls, Set<String> packages, String homePackage, String homeClass) {
+        if (pkg == null) return false;
+        if (pkg.equals(homePackage) && cls != null && cls.equals(homeClass)) return true;
+        return packages.contains(pkg);
     }
 
     private static List<Task> tasksOnDisplay(int displayId) throws ReflectiveOperationException {
         List<Task> result = new ArrayList<>();
         if (displayId <= Display.DEFAULT_DISPLAY) return result;
         for (Object root : rootTasks(displayId)) {
+            if (root == null) continue;
             Class<?> type = root.getClass();
-            int taskId = type.getField("taskId").getInt(root);
+            if (type.getField("displayId").getInt(root) != displayId) continue;
+            int rootId = type.getField("taskId").getInt(root);
             int[] children = (int[]) type.getField("childTaskIds").get(root);
-            // Only a leaf can be closed from this UI. Removing a container could also close its other tasks.
-            if (type.getField("displayId").getInt(root) != displayId || children == null
-                    || children.length != 1 || children[0] != taskId) continue;
+            int taskId = leafTaskId(rootId, children);
+            if (taskId <= 0) continue;
             Intent intent = (Intent) type.getField("baseIntent").get(root);
             ComponentName component = intent == null ? null : intent.getComponent();
             if (component == null) component = (ComponentName) type.getField("baseActivity").get(root);

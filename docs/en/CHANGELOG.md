@@ -8,6 +8,20 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.2-easytier] - 2026-12-19
+
+- Synced all upstream DD-Remote 0.3.2 improvements: improved reachability while locked or in Doze sleep (including EasyTier Doze rebind and battery exemption prompts), fixed virtual desktop / black screen and Task Manager force-stop behavior, hardened key forwarding / Network ADB / proxy CSP / Wi-Fi reattach boundaries, and improved Unpair, wallpaper picking, H.264 high-refresh/foldable/tablet compatibility, WebView layout, and audio reconnect.
+- Pointed in-app update checks (`release.json`), GitHub Releases links, and source links across Android Host and all Controllers to `https://github.com/fengfansjtu/DD-Remote_EasyTier`, with native `-easytier` version support and automated `release.json` generation in GitHub Actions.
+
+## [0.3.2]
+
+- Improved reachability while locked or in Doze sleep: the Android host stays reachable across idle periods and recovers video cleanly when woken.
+- Fixed cases where the remote view stayed on the virtual desktop or went black after opening an app; closing an app from Task Manager now also force-stops it on the host.
+- Hardened security boundaries: restricted forwarded key events to safe typing and editing keys, isolated the Network ADB keypair from Wireless debugging, enforced strict proxy response header checks, and strengthened Wi-Fi reattach verification.
+- Improved cross-platform and device compatibility: fixed Unpair confirmation across all controllers, custom wallpaper picking on Android and macOS, high-refresh/foldable/tablet H.264 encoding and software-decode fallback, older WebView layouts, and audio resume after reconnect.
+
+When upgrading from 0.3.1, update both the host and controller apps. The iPhone and iPad package requires self-signing. Self-signed Windows and macOS installers may trigger system warnings, and the macOS installer has not been notarized by Apple.
+
 ## [0.3.1-easytier] - 2026-12-14
 
 - Replaced Tailscale (`tsnet` / Tailcat) with embedded userspace EasyTier v2.7.1 (`no_tun`, `smoltcp`) across Android Host, Android Controller, and desktop controllers.

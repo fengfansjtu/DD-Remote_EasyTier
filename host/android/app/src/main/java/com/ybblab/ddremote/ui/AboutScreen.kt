@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 /** Official website and open-source repository. */
 private const val WEBSITE_HOST = "dd-remote.ybblab.com"
 private const val WEBSITE_URL = "https://$WEBSITE_HOST"
-private const val SOURCE_URL = "https://github.com/ybblab/DD-Remote"
+private const val SOURCE_URL = "https://github.com/fengfansjtu/DD-Remote_EasyTier"
 
 /**
  * About DD-Remote: identity and version, read-only phone specs, official links & help, and a quiet

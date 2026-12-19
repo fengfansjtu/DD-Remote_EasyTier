@@ -650,8 +650,8 @@ public final class EngineMain {
             }
             case "keyev": {
                 int key = request.getInt("key");
-                if (!isTypingKey(key)) throw new IllegalArgumentException("unsupported key");
                 int meta = request.optInt("meta", 0) & ALLOWED_META;
+                if (!isAllowedKeyEvent(key, meta)) throw new IllegalArgumentException("unsupported key");
                 boolean ok = controller.keyEvent(key, request.optBoolean("down", true), meta, request.optInt("repeat", 0));
                 result.put("ok", ok);
                 if (!ok) result.put("error", controller.getLastError());
@@ -735,16 +735,33 @@ public final class EngineMain {
             | KeyEvent.META_SHIFT_RIGHT_ON | KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON
             | KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON;
 
+    private static final int ALT_META_MASK = KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON;
+
+    /** Keys and modifier combinations safe to forward to an allowed app (no global system/call/app-launch keys). */
+    static boolean isAllowedKeyEvent(int key, int meta) {
+        if (!isTypingKey(key)) return false;
+        int cleanMeta = meta & ALLOWED_META;
+        // Alt+Tab and Alt+Escape are intercepted globally by PhoneWindowManager to open Recents / switch tasks.
+        if ((cleanMeta & ALT_META_MASK) != 0
+                && (key == KeyEvent.KEYCODE_TAB || key == KeyEvent.KEYCODE_ESCAPE)) {
+            return false;
+        }
+        return true;
+    }
+
     /** Keys a keyboard types with: letters, digits, punctuation, editing, navigation and modifiers (no Meta/system shortcuts). */
-    private static boolean isTypingKey(int key) {
+    static boolean isTypingKey(int key) {
         return (key >= KeyEvent.KEYCODE_0 && key <= KeyEvent.KEYCODE_9)
+                || key == KeyEvent.KEYCODE_STAR || key == KeyEvent.KEYCODE_POUND
                 || (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER)
-                || (key >= KeyEvent.KEYCODE_A && key <= KeyEvent.KEYCODE_SLASH)
-                || (key >= KeyEvent.KEYCODE_AT && key <= KeyEvent.KEYCODE_PLUS)
+                || (key >= KeyEvent.KEYCODE_A && key <= KeyEvent.KEYCODE_Z)
+                || key == KeyEvent.KEYCODE_COMMA || key == KeyEvent.KEYCODE_PERIOD
+                || (key >= KeyEvent.KEYCODE_GRAVE && key <= KeyEvent.KEYCODE_SLASH)
+                || key == KeyEvent.KEYCODE_AT || key == KeyEvent.KEYCODE_PLUS
                 || (key >= KeyEvent.KEYCODE_PAGE_UP && key <= KeyEvent.KEYCODE_PAGE_DOWN)
                 || (key >= KeyEvent.KEYCODE_ESCAPE && key <= KeyEvent.KEYCODE_CAPS_LOCK)
                 || (key >= KeyEvent.KEYCODE_MOVE_HOME && key <= KeyEvent.KEYCODE_MOVE_END)
-                || (key >= KeyEvent.KEYCODE_INSERT && key <= KeyEvent.KEYCODE_FORWARD)
+                || key == KeyEvent.KEYCODE_INSERT || key == KeyEvent.KEYCODE_FORWARD
                 || (key >= KeyEvent.KEYCODE_NUMPAD_0 && key <= KeyEvent.KEYCODE_NUMPAD_EQUALS)
                 || key == KeyEvent.KEYCODE_DEL || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_TAB
                 || key == KeyEvent.KEYCODE_SPACE || key == KeyEvent.KEYCODE_BACK

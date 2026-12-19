@@ -205,7 +205,10 @@ fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
             Card {
                 ListRow(stringResource(R.string.lan_title), stringResource(R.string.lan_scope),
                     leading = { IconTile(RemoteIcons.Wifi) }) {
-                    RemoteSwitch(lan.enabled, onCheckedChange = app.lan::setEnabled)
+                    RemoteSwitch(lan.enabled, onCheckedChange = { enabled ->
+                        app.lan.setEnabled(enabled)
+                        if (enabled && app.lan.state.value.enabled) app.sessions.requestBatteryExemption()
+                    })
                 }
             }
             GroupTitle(stringResource(R.string.ui_network_cross_group), Modifier.padding(top = 20.dp))
@@ -239,7 +242,7 @@ fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            EasyTierConfigCard(app.easytier, easytier, cfg)
+            EasyTierConfigCard(app.easytier, easytier, cfg, onEnabled = app.sessions::requestBatteryExemption)
             if (cfg.isConfigured) {
                 Spacer(Modifier.height(10.dp))
                 Card {
@@ -296,6 +299,7 @@ fun NetworkScreen(app: RemoteApp, onBack: () -> Unit) {
         }
     }
 }
+
 
 /** Every device that may control this phone. */
 @Composable

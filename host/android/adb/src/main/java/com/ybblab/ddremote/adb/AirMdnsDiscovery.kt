@@ -246,7 +246,8 @@ class AirMdnsDiscovery(
     }
 
     private fun isLocalMdnsHost(host: String): Boolean {
-        if (host == LOCAL_ADB_HOST) return true
+        val normalized = stripZone(host)
+        if (normalized == LOCAL_ADB_HOST || normalized == "::1") return true
         val interfaces = runCatching { NetworkInterface.getNetworkInterfaces().toList() }.getOrNull()
             ?: return false
         return interfaces
@@ -258,8 +259,10 @@ class AirMdnsDiscovery(
             .flatMap { networkInterface ->
                 runCatching { networkInterface.inetAddresses.toList() }.getOrDefault(emptyList())
             }
-            .any { address -> address.hostAddress == host }
+            .any { address -> address.hostAddress?.let(::stripZone) == normalized }
     }
+
+    private fun stripZone(address: String): String = address.substringBefore('%')
 
     private fun isLocalPortOccupied(port: Int): Boolean {
         return try {

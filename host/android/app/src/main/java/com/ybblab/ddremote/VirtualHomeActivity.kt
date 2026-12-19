@@ -273,14 +273,16 @@ class VirtualHomeActivity : Activity() {
             .sortedWith(compareBy(java.text.Collator.getInstance()) { it.label })
             .toMutableList()
 
-        selfTestComponent()?.let { component ->
-            entries.add(
-                AppEntry(
-                    label = getString(R.string.self_test),
-                    component = component,
-                    icon = runCatching { pm.getApplicationIcon(packageName) }.getOrNull(),
-                ),
-            )
+        if (app.appPolicy.isPackageAllowed(packageName)) {
+            selfTestComponent()?.let { component ->
+                entries.add(
+                    AppEntry(
+                        label = getString(R.string.self_test),
+                        component = component,
+                        icon = runCatching { pm.getApplicationIcon(packageName) }.getOrNull(),
+                    ),
+                )
+            }
         }
         return entries
     }
@@ -394,8 +396,26 @@ class VirtualHomeActivity : Activity() {
     }
 
     private fun launchOnCurrentDisplay(component: ComponentName) {
-        if (!(application as RemoteApp).appPolicy.isPackageAllowed(component.packageName)) return
+        if (!app.appPolicy.isPackageAllowed(component.packageName)) return
         val targetDisplayId = display?.displayId ?: 0
+        if (targetDisplayId > 0 && app.bridge.ready()) {
+            val command = org.json.JSONObject()
+                .put("op", "launch")
+                .put("component", component.flattenToString())
+            runCatching {
+                loader.execute {
+                    val ok = runCatching { app.bridge.call(command).json.optBoolean("ok") }.getOrDefault(false)
+                    if (!ok) runOnUiThread { if (!isDestroyed) startActivityOnDisplay(component, targetDisplayId) }
+                }
+            }.onFailure {
+                startActivityOnDisplay(component, targetDisplayId)
+            }
+            return
+        }
+        startActivityOnDisplay(component, targetDisplayId)
+    }
+
+    private fun startActivityOnDisplay(component: ComponentName, targetDisplayId: Int) {
         val launchIntent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(component)

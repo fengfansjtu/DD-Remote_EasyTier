@@ -135,7 +135,8 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 		idx := len(targets)
 		targets = append(targets, target)
 		go func(i int, ip string) {
-			timeout := 1600 * time.Millisecond
+			// Allow dialLan's 3s wake window to finish for a locked phone on Wi-Fi; any faster route still wins after the 400ms grace period.
+			timeout := 3500 * time.Millisecond
 			if connecting {
 				timeout = max(presenceTimeout(ip), 8*time.Second)
 			}

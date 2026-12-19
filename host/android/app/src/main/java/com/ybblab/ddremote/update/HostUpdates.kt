@@ -38,16 +38,23 @@ internal sealed interface ApkDownload {
 }
 
 internal fun newerStableRelease(version: String, installed: String): Boolean {
-    val incoming = stableReleaseVersion.matchEntire(version)?.groupValues?.drop(1) ?: return false
-    val current = localVersion.matchEntire(installed)?.groupValues?.get(1)?.split('.') ?: return false
+    val inMatch = stableReleaseVersion.matchEntire(version) ?: return false
+    val curMatch = localVersion.matchEntire(installed) ?: return false
+    val incoming = inMatch.groupValues.subList(1, 4)
+    val current = curMatch.groupValues[1].split('.')
     for ((next, previous) in incoming.zip(current)) {
         if (next.length != previous.length) return next.length > previous.length
         if (next != previous) return next > previous
     }
-    return version != installed
+    val curSuffix = curMatch.groupValues[2]
+    if (curSuffix == "dev" || curSuffix.startsWith("beta.") || curSuffix.startsWith("rc.")) return true
+    val inRev = inMatch.groupValues[4].ifEmpty { "0" }
+    val curRev = curMatch.groupValues[3].ifEmpty { "0" }
+    if (inRev.length != curRev.length) return inRev.length > curRev.length
+    return inRev > curRev
 }
 
-private val localVersion = Regex("((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*))(?:-(?:dev|(?:beta|rc)\\.(?:0|[1-9][0-9]*)))?")
+private val localVersion = Regex("((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*))(?:-(easytier(?:\\.([1-9][0-9]*))?|dev|(?:beta|rc)\\.(?:0|[1-9][0-9]*)))?")
 private val shaPattern = Regex("[0-9a-f]{64}")
 
 internal fun parseHostRelease(body: String, installed: String): HostUpdateState {
@@ -228,7 +235,7 @@ internal class HostUpdates(context: Context) {
     }
 
     private companion object {
-        const val RELEASES = "https://github.com/ybblab/DD-Remote/releases/"
+        const val RELEASES = "https://github.com/fengfansjtu/DD-Remote_EasyTier/releases/"
         const val CHECK_INTERVAL = 6L * 60 * 60 * 1_000
         const val MAX_MANIFEST = 512 * 1024
         val RELEASE_HOSTS = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")

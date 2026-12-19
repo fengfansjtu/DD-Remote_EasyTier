@@ -211,15 +211,24 @@ final class AudioStreamer implements AutoCloseable {
         byte[] pcm = new byte[PCM_FRAME_BYTES];
         ImaAdpcm.State adpcmState = new ImaAdpcm.State();
         int silentStreak = 0;
+        int readErrors = 0;
         long basePtsUs = SystemClock.elapsedRealtimeNanos() / 1000L;
         long frameIndex = 0;
 
         while (active && id == streamSeq) {
             int read = readFully(rec, pcm, pcm.length);
             if (read <= 0) {
+                if (read < 0 && ++readErrors >= 5) {
+                    // AudioServer restart or dead AudioRecord: invalidate so refreshScope reopens cleanly.
+                    Log.w(TAG, "AudioRecord read failed (" + read + "), restarting audio stream");
+                    invalidatedStream = id;
+                    onTasksChanged();
+                    break;
+                }
                 if (active && id == streamSeq) SystemClock.sleep(10L);
                 continue;
             }
+            readErrors = 0;
             for (int i = read; i < pcm.length; i++) pcm[i] = 0; // a short read keeps 20 ms framing
             long ptsUs = basePtsUs + frameIndex * (FRAME_MS * 1000L);
             frameIndex++;
@@ -232,17 +241,27 @@ final class AudioStreamer implements AutoCloseable {
 
             if (useOpus) {
                 try {
-                    int inIndex = encoder.dequeueInputBuffer(15_000L);
-                    if (inIndex >= 0) {
+                    int offset = 0;
+                    while (offset < pcm.length && active && id == streamSeq) {
+                        int inIndex = encoder.dequeueInputBuffer(15_000L);
+                        if (inIndex < 0) break;
                         ByteBuffer buf = encoder.getInputBuffer(inIndex);
-                        if (buf != null) {
-                            buf.clear();
-                            buf.put(pcm, 0, pcm.length);
-                            encoder.queueInputBuffer(inIndex, 0, pcm.length, ptsUs, 0);
+                        if (buf == null) {
+                            encoder.queueInputBuffer(inIndex, 0, 0, ptsUs, 0);
+                            break;
                         }
+                        buf.clear();
+                        int chunk = Math.min(pcm.length - offset, buf.remaining());
+                        buf.put(pcm, offset, chunk);
+                        encoder.queueInputBuffer(inIndex, 0, chunk, ptsUs, 0);
+                        offset += chunk;
                     }
                 } catch (Throwable error) {
-                    if (active && id == streamSeq) Log.w(TAG, "Opus input failed", error);
+                    if (active && id == streamSeq) {
+                        Log.w(TAG, "Opus input failed, restarting audio stream", error);
+                        invalidatedStream = id;
+                        onTasksChanged();
+                    }
                     break;
                 }
             } else {

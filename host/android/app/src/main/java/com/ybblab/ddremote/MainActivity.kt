@@ -4,8 +4,13 @@
 package com.ybblab.ddremote
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -30,6 +35,7 @@ import com.ybblab.ddremote.update.HostUpdates
 import com.ybblab.ddremote.ui.theme.RemoteTheme
 import com.ybblab.ddremote.adb.AirModePairingManager.PairingInput
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
@@ -41,6 +47,13 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as RemoteApp
     private val updates by lazy { HostUpdates(applicationContext) }
     private val controller get() = app.accessController
+    private var showBatteryWarning by mutableStateOf(false)
+    private var batteryUnrestricted by mutableStateOf(true)
+    private val batteryExemption = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // The system does not report success in the activity result. Read the actual setting.
+        batteryUnrestricted = isBatteryUnrestricted(this)
+        showBatteryWarning = needsBatteryExemption()
+    }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) beginPairing()
@@ -48,6 +61,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        batteryUnrestricted = isBatteryUnrestricted(this)
+        showBatteryWarning = savedInstanceState?.getBoolean(STATE_BATTERY_WARNING) == true
         // No scrim behind the three-button navigation bar: each page paints its own background there.
         enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         window.isNavigationBarContrastEnforced = false
@@ -56,6 +71,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) { app.sessions.poll(); delay(POLL_MS) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                app.sessions.batteryRequests.collect { requestBatteryExemption() }
             }
         }
         setContent {
@@ -87,7 +107,11 @@ class MainActivity : ComponentActivity() {
                         startupUpdate = release
                     }
                 }
-                startupUpdate?.let { UpdateDialog(updates, it) { startupUpdate = null } }
+                if (showBatteryWarning) {
+                    BatteryRestrictionDialog { showBatteryWarning = false }
+                } else {
+                    startupUpdate?.let { UpdateDialog(updates, it) { startupUpdate = null } }
+                }
                 if (top != null) BackHandler(onBack = pop)
                 else if (!setupDone && setupPage > 0) BackHandler { setupPage-- }
 
@@ -174,7 +198,8 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> HomeScreen(app, onOpenSettings = { push("settings") }, onOpenDevices = { push("devices") },
                         onAddDevice = { push("add") }, onOpenDevice = openDevice, onOpenLog = { push("log") },
-                        onOpenAccess = { push("access") }, onOpenPassword = { push("password") })
+                        onOpenAccess = { push("access") }, onOpenPassword = { push("password") },
+                        batteryUnrestricted = batteryUnrestricted, onFixBattery = ::requestBatteryExemption)
                 }
             } }
         }
@@ -183,6 +208,28 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         controller.refresh()
+        batteryUnrestricted = isBatteryUnrestricted(this)
+        if (showBatteryWarning && !needsBatteryExemption()) showBatteryWarning = false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_BATTERY_WARNING, showBatteryWarning)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun needsBatteryExemption(): Boolean =
+        app.sessions.enabled.value && !isBatteryUnrestricted(this)
+
+    @SuppressLint("BatteryLife") // Background connectivity is necessary to stay reachable while the screen is locked.
+    private fun requestBatteryExemption() {
+        if (!needsBatteryExemption()) return
+        try {
+            batteryExemption.launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            showBatteryWarning = true
+        } catch (_: SecurityException) {
+            showBatteryWarning = true
+        }
     }
 
     private fun pair() {
@@ -211,5 +258,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val POLL_MS = 1_000L
+        const val STATE_BATTERY_WARNING = "battery_warning"
     }
 }

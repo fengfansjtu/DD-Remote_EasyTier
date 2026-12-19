@@ -12,6 +12,7 @@ import android.opengl.EGLExt;
 import android.opengl.EGLSurface;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
+import android.opengl.Matrix;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
@@ -81,6 +82,9 @@ final class SurfaceTee implements AutoCloseable {
     private SurfaceTexture surfaceTexture;
     private Surface inputSurface;
     private final float[] texMatrix = new float[16];
+    {
+        Matrix.setIdentityM(texMatrix, 0);
+    }
 
     private volatile int h264Width, h264Height;
     private volatile long minH264IntervalNs;
@@ -160,7 +164,7 @@ final class SurfaceTee implements AutoCloseable {
                         ok[0] = false;
                     } else {
                         ok[0] = true;
-                        renderToSurface(h264EglSurface, System.nanoTime());
+                        if (sourceFrames > 0) renderToSurface(h264EglSurface, System.nanoTime());
                     }
                 } else {
                     ok[0] = surface == null;
@@ -194,9 +198,9 @@ final class SurfaceTee implements AutoCloseable {
         }
     }
 
-    /** Caps the frames sent to the encoder; 60 or more means every frame. */
+    /** Caps frames sent to the encoder (including 90/120/144Hz displays down to the 60fps stream target). */
     void setMaxFps(int fps) {
-        minH264IntervalNs = fps <= 0 || fps >= 60 ? 0L : 1_000_000_000L / fps;
+        minH264IntervalNs = fps <= 0 ? 0L : 900_000_000L / fps;
     }
 
     void requestH264KeyframeDraw() {
@@ -211,17 +215,28 @@ final class SurfaceTee implements AutoCloseable {
         int[] vers = new int[2];
         if (!EGL14.eglInitialize(eglDisplay, vers, 0, vers, 1)) throw new IllegalStateException("eglInitialize failed");
 
-        eglConfig = chooseConfig(true);
-        if (eglConfig == null) eglConfig = chooseConfig(false);
+        String extensions = EGL14.eglQueryString(eglDisplay, EGL14.EGL_EXTENSIONS);
+        boolean surfaceless = extensions != null && extensions.contains("EGL_KHR_surfaceless_context");
+        boolean needsPbuffer = true;
+        eglConfig = chooseConfig(true, true);
+        if (eglConfig == null && surfaceless) {
+            eglConfig = chooseConfig(true, false);
+            if (eglConfig != null) needsPbuffer = false;
+        }
+        if (eglConfig == null) eglConfig = chooseConfig(false, true);
         if (eglConfig == null) throw new IllegalStateException("eglChooseConfig failed");
 
         eglContext = EGL14.eglCreateContext(eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT,
                 new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
         if (eglContext == EGL14.EGL_NO_CONTEXT) throw new IllegalStateException("eglCreateContext failed");
 
-        pbufferSurface = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig,
-                new int[]{EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE}, 0);
-        if (pbufferSurface == EGL14.EGL_NO_SURFACE) throw new IllegalStateException("eglCreatePbufferSurface failed");
+        if (needsPbuffer) {
+            pbufferSurface = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig,
+                    new int[]{EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE}, 0);
+            if (pbufferSurface == EGL14.EGL_NO_SURFACE) throw new IllegalStateException("eglCreatePbufferSurface failed");
+        } else {
+            pbufferSurface = EGL14.EGL_NO_SURFACE;
+        }
 
         if (!EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext)) {
             throw new IllegalStateException("eglMakeCurrent failed");
@@ -229,6 +244,9 @@ final class SurfaceTee implements AutoCloseable {
 
         if (jpegSurface != null && jpegSurface.isValid()) {
             jpegEglSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, jpegSurface, new int[]{EGL14.EGL_NONE}, 0);
+            if (jpegEglSurface == EGL14.EGL_NO_SURFACE) {
+                Log.w(TAG, "eglCreateWindowSurface for JPEG failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+            }
         }
 
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER);
@@ -255,18 +273,19 @@ final class SurfaceTee implements AutoCloseable {
         inputSurface = new Surface(surfaceTexture);
     }
 
-    private EGLConfig chooseConfig(boolean recordable) {
+    private EGLConfig chooseConfig(boolean recordable, boolean withPbuffer) {
+        int surfaceType = withPbuffer ? (EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT) : EGL14.EGL_WINDOW_BIT;
         int[] attribs = recordable
                 ? new int[]{
                         EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-                        EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT,
+                        EGL14.EGL_SURFACE_TYPE, surfaceType,
                         EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
                         EGL_RECORDABLE_ANDROID, 1,
                         EGL14.EGL_NONE
                 }
                 : new int[]{
                         EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-                        EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT,
+                        EGL14.EGL_SURFACE_TYPE, surfaceType,
                         EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
                         EGL14.EGL_NONE
                 };
@@ -300,7 +319,7 @@ final class SurfaceTee implements AutoCloseable {
     }
 
     private void redrawJpegOnly() {
-        if (closed) return;
+        if (closed || sourceFrames == 0) return;
         try {
             EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext);
             surfaceTexture.getTransformMatrix(texMatrix);
@@ -313,7 +332,7 @@ final class SurfaceTee implements AutoCloseable {
     }
 
     private void redrawH264Only() {
-        if (closed || !h264Active || h264EglSurface == EGL14.EGL_NO_SURFACE) return;
+        if (closed || sourceFrames == 0 || !h264Active || h264EglSurface == EGL14.EGL_NO_SURFACE) return;
         try {
             EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext);
             surfaceTexture.getTransformMatrix(texMatrix);

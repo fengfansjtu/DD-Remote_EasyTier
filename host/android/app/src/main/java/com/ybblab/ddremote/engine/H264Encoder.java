@@ -5,13 +5,18 @@ package com.ybblab.ddremote.engine;
 
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.Range;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Low-latency scrcpy-style H.264 encoder reading directly from a Surface.
@@ -63,9 +68,27 @@ final class H264Encoder implements AutoCloseable {
                 outW = Math.max(minW, (outW / wAlign) * wAlign);
                 outH = Math.max(minH, (outH / hAlign) * hAlign);
                 if (!vc.isSizeSupported(outW, outH)) {
-                    // Try aligning down to 16-pixel macroblock boundaries.
-                    outW = Math.max(minW, (outW / 16) * 16);
-                    outH = Math.max(minH, (outH / 16) * 16);
+                    // Check height constraint for this width (critical on portrait/foldable macroblock-capped encoders).
+                    try {
+                        Range<Integer> heightsForW = vc.getSupportedHeightsFor(outW);
+                        if (heightsForW != null && outH > heightsForW.getUpper()) {
+                            double hScale = heightsForW.getUpper() / (double) outH;
+                            outW = Math.max(minW, ((int) Math.floor(outW * hScale) / wAlign) * wAlign);
+                            outH = Math.max(minH, (heightsForW.getUpper() / hAlign) * hAlign);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                int stepAlignW = Math.max(16, wAlign);
+                int stepAlignH = Math.max(16, hAlign);
+                for (int attempt = 0; attempt < 8 && !vc.isSizeSupported(outW, outH); attempt++) {
+                    if (attempt == 0) {
+                        outW = Math.max(minW, (outW / stepAlignW) * stepAlignW);
+                        outH = Math.max(minH, (outH / stepAlignH) * stepAlignH);
+                    } else {
+                        outW = Math.max(minW, ((int) Math.floor(outW * 0.85) / stepAlignW) * stepAlignW);
+                        outH = Math.max(minH, ((int) Math.floor(outH * 0.85) / stepAlignH) * stepAlignH);
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -81,61 +104,138 @@ final class H264Encoder implements AutoCloseable {
         this.width = width;
         this.height = height;
         this.listener = listener;
-        MediaCodec created = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-        try {
-            configureEncoder(created, width, height, bitRate, fps);
-        } catch (Exception firstFailure) {
-            // Retry with minimal keys while still keeping B-frames off so WebCodecs stays in-order.
-            created.reset();
+        MediaCodec created = null;
+        Surface surface = null;
+        Exception lastError = null;
+        for (String name : candidateEncoders()) {
+            MediaCodec candidate = null;
+            Surface candidateSurface = null;
             try {
-                MediaFormat fallback = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-                fallback.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-                fallback.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
-                fallback.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-                fallback.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-                if (Build.VERSION.SDK_INT >= 29) {
-                    fallback.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+                candidate = name == null
+                        ? MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                        : MediaCodec.createByCodecName(name);
+                configureWithFallbacks(candidate, width, height, bitRate, fps);
+                candidateSurface = candidate.createInputSurface();
+                candidate.start();
+                created = candidate;
+                surface = candidateSurface;
+                break;
+            } catch (Exception error) {
+                lastError = error;
+                if (candidateSurface != null) {
+                    try { candidateSurface.release(); } catch (Throwable ignored) {}
                 }
-                fallback.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L);
-                created.configure(fallback, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            } catch (Exception secondFailure) {
-                created.reset();
-                MediaFormat bare = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-                bare.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-                bare.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
-                bare.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-                bare.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-                created.configure(bare, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                if (candidate != null) {
+                    try { candidate.release(); } catch (Throwable ignored) {}
+                }
             }
         }
+        if (created == null || surface == null) {
+            throw lastError != null ? lastError : new IllegalStateException("No AVC encoder available");
+        }
         this.codec = created;
-        this.inputSurface = created.createInputSurface();
-        this.codec.start();
+        this.inputSurface = surface;
         this.drainThread = new Thread(this::drainLoop, "remote-h264-drain");
         this.drainThread.setDaemon(true);
         this.drainThread.start();
     }
 
-    private static void configureEncoder(MediaCodec encoder, int width, int height, int bitRate, int fps) {
+    /** Primary system AVC encoder first, followed by any alternate hardware/software AVC encoders. */
+    private static List<String> candidateEncoders() {
+        List<String> names = new ArrayList<>();
+        names.add(null);
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                if (!info.isEncoder()) continue;
+                for (String type : info.getSupportedTypes()) {
+                    if (MediaFormat.MIMETYPE_VIDEO_AVC.equalsIgnoreCase(type)) {
+                        names.add(info.getName());
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return names;
+    }
+
+    private static int bestBaselineLevel(MediaCodec encoder) {
+        int best = 0;
+        try {
+            MediaCodecInfo.CodecCapabilities caps = encoder.getCodecInfo().getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            if (caps != null && caps.profileLevels != null) {
+                for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
+                    if (pl.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
+                            && pl.level <= MediaCodecInfo.CodecProfileLevel.AVCLevel51
+                            && pl.level > best) {
+                        best = pl.level;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return best;
+    }
+
+    private static void configureWithFallbacks(MediaCodec encoder, int width, int height, int bitRate, int fps) {
+        try {
+            configureEncoder(encoder, width, height, bitRate, fps, true, true);
+            return;
+        } catch (Exception ignored) {
+            encoder.reset();
+        }
+        try {
+            // Keep Baseline + no B-frames while dropping optional vendor-sensitive keys (LOW_LATENCY/CBR/PRIORITY).
+            configureEncoder(encoder, width, height, bitRate, fps, true, false);
+            return;
+        } catch (Exception ignored) {
+            encoder.reset();
+        }
+        try {
+            configureEncoder(encoder, width, height, bitRate, fps, false, false);
+            return;
+        } catch (Exception ignored) {
+            encoder.reset();
+        }
+        MediaFormat bare = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
+        bare.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        bare.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
+        bare.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        bare.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+        encoder.configure(bare, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+    }
+
+    private static void configureEncoder(
+            MediaCodec encoder, int width, int height, int bitRate, int fps,
+            boolean baselineProfile, boolean lowLatencyExtras) {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-        format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel51);
+        if (baselineProfile) {
+            int level = bestBaselineLevel(encoder);
+            if (level > 0) {
+                format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+                format.setInteger(MediaFormat.KEY_LEVEL, level);
+            }
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
         }
-        if (Build.VERSION.SDK_INT >= 30) {
-            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        if (lowLatencyExtras) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+            }
+            // Constant bitrate keeps each frame's size predictable, which keeps the send queue short.
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            // Real-time priority, and a repeated frame while the picture is still.
+            format.setInteger(MediaFormat.KEY_PRIORITY, 0);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        } else {
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
         }
-        // Constant bitrate keeps each frame's size predictable, which keeps the send queue short.
-        format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
-        // Real-time priority, and a repeated frame while the picture is still, so a viewer that joins
-        // a quiet screen gets an image within half a second without waiting for a change.
-        format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
     }
 
@@ -253,10 +353,10 @@ final class H264Encoder implements AutoCloseable {
     private static String parseAvcCodecString(byte[] config) {
         for (int i = 0; i + 7 < config.length; i++) {
             if (config[i] == 0 && config[i + 1] == 0 && config[i + 2] == 0 && config[i + 3] == 1 && (config[i + 4] & 0x1F) == 7) {
-                return String.format("avc1.%02X%02X%02X", config[i + 5] & 0xFF, config[i + 6] & 0xFF, config[i + 7] & 0xFF);
+                return String.format(Locale.ROOT, "avc1.%02X%02X%02X", config[i + 5] & 0xFF, config[i + 6] & 0xFF, config[i + 7] & 0xFF);
             }
             if (config[i] == 0 && config[i + 1] == 0 && config[i + 2] == 1 && (config[i + 3] & 0x1F) == 7 && i + 6 < config.length) {
-                return String.format("avc1.%02X%02X%02X", config[i + 4] & 0xFF, config[i + 5] & 0xFF, config[i + 6] & 0xFF);
+                return String.format(Locale.ROOT, "avc1.%02X%02X%02X", config[i + 4] & 0xFF, config[i + 5] & 0xFF, config[i + 6] & 0xFF);
             }
         }
         return "avc1.42E033";

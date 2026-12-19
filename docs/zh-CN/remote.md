@@ -3,7 +3,7 @@
 
 # DD远程的架构与使用边界
 
-[English architecture and protocol reference](../en/remote.md) · [返回 README](../../README.md)
+[English transport and remote-use guide](../en/remote.md) · [返回 README](../../README.md)
 
 ## 被控端与控制端
 
@@ -39,4 +39,4 @@ Android 被控端以 Android shell 身份运行引擎，在独立虚拟屏幕创
 - [静默媒体播放](../../assets/images/quiet-media.zh.png)
 - [安全配对](../../assets/images/security-pair.zh.png)、[访问解锁](../../assets/images/security-unlock.zh.png)和[安全提醒](../../assets/images/security-alerts.zh.png)
 
-更多技术细节见[英文传输与协议文档](../en/remote.md)和[控制端架构](../../controller/README.md)。
+更多技术细节见[英文传输与使用指南](../en/remote.md)和[控制端架构](../../controller/README.md)。

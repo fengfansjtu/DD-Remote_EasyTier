@@ -61,11 +61,12 @@ class AccessLock(
     fun addChangeListener(listener: () -> Unit) { listeners.add(listener) }
     fun removeChangeListener(listener: () -> Unit) { listeners.remove(listener) }
 
-    /** Sets or changes the password. Every grant ends and every count of wrong tries starts over. */
-    fun set(password: String) {
+    /** Sets or changes the password, clearing existing grants and failed attempts. */
+    fun set(password: String, initialOnly: Boolean = false) {
         require(problem(password) == null) { "password is too short or too easy to guess" }
         val next = verifier(password, JSONObject())
         synchronized(this) {
+            check(!initialOnly || !state.has(MAC)) { "access password is already set" }
             passwordGeneration++
             save(next)
             grants.clear()

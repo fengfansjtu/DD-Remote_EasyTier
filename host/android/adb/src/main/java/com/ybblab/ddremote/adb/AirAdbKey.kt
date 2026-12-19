@@ -113,6 +113,8 @@ class AirAdbKey private constructor(
 
         private const val PRIVATE_KEY_FILE = "adb_key.sealed"
         private const val PUBLIC_KEY_FILE = "adb_key.pub"
+        private const val NETWORK_PRIVATE_KEY_FILE = "network_adb_key.sealed"
+        private const val NETWORK_PUBLIC_KEY_FILE = "network_adb_key.pub"
         /** Where an earlier build kept the private key in the clear; it is erased, never read. */
         private const val CLEAR_PRIVATE_KEY_FILE = "adb_key"
 
@@ -127,14 +129,32 @@ class AirAdbKey private constructor(
         }
 
         /**
-         * The app's ADB key, made on first use. The private key only ever reaches the disk sealed by
-         * [KeystoreVault]: whoever copies the app's files cannot use it to get a shell on this phone.
+         * The app's ADB key for Wireless debugging, made on first use. The private key only ever reaches the disk
+         * sealed by [KeystoreVault]: whoever copies the app's files cannot use it to get a shell on this phone.
          */
         @Synchronized
         fun loadOrCreate(dir: File, replaceInvalidKey: Boolean = false): AirAdbKey {
             File(dir, CLEAR_PRIVATE_KEY_FILE).takeIf { it.exists() }?.let(::erase)
-            val vault = KeystoreVault(dir, "adb-key")
-            val privateKeyFile = File(dir, PRIVATE_KEY_FILE)
+            return loadOrCreateNamed(dir, "adb-key", PRIVATE_KEY_FILE, PUBLIC_KEY_FILE, replaceInvalidKey)
+        }
+
+        /**
+         * Separate keypair for classic unencrypted Network ADB so legacy A_AUTH challenges can never
+         * act as an RSA signing oracle for the Wireless debugging TLS key.
+         */
+        @Synchronized
+        fun loadOrCreateNetworkKey(dir: File, replaceInvalidKey: Boolean = false): AirAdbKey =
+            loadOrCreateNamed(dir, "network-adb-key", NETWORK_PRIVATE_KEY_FILE, NETWORK_PUBLIC_KEY_FILE, replaceInvalidKey)
+
+        private fun loadOrCreateNamed(
+            dir: File,
+            vaultAlias: String,
+            privateFileName: String,
+            publicFileName: String,
+            replaceInvalidKey: Boolean,
+        ): AirAdbKey {
+            val vault = KeystoreVault(dir, vaultAlias)
+            val privateKeyFile = File(dir, privateFileName)
             val privateKey = if (!privateKeyFile.exists()) {
                 generate(privateKeyFile, vault)
             } else {
@@ -147,7 +167,7 @@ class AirAdbKey private constructor(
             }
             val publicKey = derivePublicKey(privateKey)
             val publicFileBytes = adbPublicKeyFileBytes(publicKey)
-            val publicKeyFile = File(dir, PUBLIC_KEY_FILE)
+            val publicKeyFile = File(dir, publicFileName)
             if (!publicKeyFile.exists() || !publicKeyFile.readBytes().contentEquals(publicFileBytes)) {
                 publicKeyFile.parentFile?.mkdirs()
                 publicKeyFile.writeBytes(publicFileBytes)

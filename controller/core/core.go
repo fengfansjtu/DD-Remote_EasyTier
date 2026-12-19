@@ -1414,24 +1414,23 @@ func allowedProxyOrigin(method, origin, proxyOrigin, shellOrigin string) bool {
 	return strings.EqualFold(origin, proxyOrigin) || (shellOrigin != "" && strings.EqualFold(origin, shellOrigin))
 }
 
-func rewriteFrameAncestors(csp, shellOrigin string) string {
-	if csp == "" || shellOrigin == "" {
-		return csp
+func hardenProxyResponse(resp *http.Response, shellOrigin string) {
+	resp.Header.Del("Set-Cookie")
+	resp.Header.Del("Clear-Site-Data")
+	resp.Header.Del("Refresh")
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		resp.Header.Del("Location")
 	}
-	parts := strings.Split(csp, ";")
-	replaced := false
-	for i, part := range parts {
-		trimmed := strings.TrimSpace(part)
-		lower := strings.ToLower(trimmed)
-		if lower == "frame-ancestors" || strings.HasPrefix(lower, "frame-ancestors ") || strings.HasPrefix(lower, "frame-ancestors\t") {
-			parts[i] = " frame-ancestors " + shellOrigin
-			replaced = true
-		}
+	resp.Header.Set("X-Content-Type-Options", "nosniff")
+	resp.Header.Set("Referrer-Policy", "no-referrer")
+	resp.Header.Set("Permissions-Policy", "clipboard-read=(), clipboard-write=(), camera=(), microphone=(), geolocation=()")
+	ancestors := "'none'"
+	if shellOrigin != "" {
+		ancestors = shellOrigin
 	}
-	if !replaced {
-		parts = append(parts, " frame-ancestors "+shellOrigin)
-	}
-	return strings.TrimSpace(strings.Join(parts, ";"))
+	// Always enforce the controller's own strict CSP rather than inheriting upstream directives.
+	resp.Header.Set("Content-Security-Policy",
+		"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ancestors)
 }
 
 func (ps *proxySet) networkChanged() {
@@ -1627,19 +1626,7 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 	secret := randomHex(32)
 	cookieName := proxyCookieName(port)
 	rp.ModifyResponse = func(resp *http.Response) error {
-		resp.Header.Del("Set-Cookie")
-		resp.Header.Del("Clear-Site-Data")
-		resp.Header.Set("X-Content-Type-Options", "nosniff")
-		resp.Header.Set("Referrer-Policy", "no-referrer")
-		resp.Header.Set("Permissions-Policy", "clipboard-read=(), clipboard-write=(), camera=(), microphone=(), geolocation=()")
-		if ps.shellOrigin != "" {
-			if csp := resp.Header.Get("Content-Security-Policy"); csp != "" {
-				resp.Header.Set("Content-Security-Policy", rewriteFrameAncestors(csp, ps.shellOrigin))
-			} else {
-				resp.Header.Set("Content-Security-Policy",
-					"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors "+ps.shellOrigin)
-			}
-		}
+		hardenProxyResponse(resp, ps.shellOrigin)
 		return nil
 	}
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
