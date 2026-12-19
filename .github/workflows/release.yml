@@ -412,7 +412,7 @@ jobs:
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
-            gh release edit "$tag" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release edit "$tag" --draft=false --latest --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$tag" dist/* --target "$COMMIT_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$tag" dist/* --latest --target "$COMMIT_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
