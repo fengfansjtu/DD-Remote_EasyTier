@@ -59,6 +59,7 @@ class RemoteHttpServer(
     private val bridgeSecret: ByteArray? = null,
     /** True while the phone has no way to start its engine (wireless debugging off, Shizuku stopped...). */
     private val engineNeedsAccess: () -> Boolean = { false },
+    private val engineFailure: () -> String? = { null },
     private val onActiveControllersChanged: (List<String>) -> Unit = {},
     private val onInputDenied: (operation: String, screenInteractive: Boolean) -> Unit = { _, _ -> },
     private val onInputAccepted: () -> Unit = {},
@@ -656,7 +657,7 @@ class RemoteHttpServer(
     internal fun isRunning() = running
 
     @Synchronized internal fun openLan(address: Inet4Address, subnet: IpPrefix): Boolean {
-        if (!running || !address.isSiteLocalAddress || !subnet.contains(address)) return false
+        if (!running || !LanAccess.isPrivateLanAddress(address) || !subnet.contains(address)) return false
         closeLan()
         val tls = sslContext ?: return false
         val socket = runCatching {
@@ -696,7 +697,7 @@ class RemoteHttpServer(
                 }
                 val peer = raw.inetAddress
                 if (lanEntry != null && (lan.get() !== lanEntry || peer !is Inet4Address ||
-                        !peer.isSiteLocalAddress || !lanEntry.subnet.contains(peer))) {
+                        !LanAccess.isPrivateLanAddress(peer))) {
                     runCatching { raw.close() }
                     continue
                 }
@@ -887,6 +888,10 @@ class RemoteHttpServer(
         val token = auth.optString("token")
         val device = trust.authenticate(token)
         if (device == null) {
+            if (!trust.storageAvailable()) {
+                WsConnection(socket, output).closeWithCode(1013, "pairing_storage_unavailable")
+                return
+            }
             recordAuthFailure("ws")
             WsConnection(socket, output).closeWithCode(4001, "not_authorized")
             return
@@ -1162,9 +1167,11 @@ class RemoteHttpServer(
         }
     }
 
-    /** Tells controllers why there is no picture: the engine restarting, or the phone needing its access again. */
+    private fun engineRecoveryReason(): String? =
+        if (runCatching(engineNeedsAccess).getOrDefault(false)) "access" else engineFailure()
+
     private fun engineStatus(): JSONObject = JSONObject().put("type", "engine_recovering")
-        .apply { if (runCatching(engineNeedsAccess).getOrDefault(false)) put("reason", "access") }
+        .apply { engineRecoveryReason()?.let { put("reason", it) } }
 
     @Volatile private var lastEngineStatus = ""
 
@@ -1369,11 +1376,16 @@ class RemoteHttpServer(
             val reply = if (!allowedComponents().contains(component)) {
                 JSONObject().put("ok", false).put("error", "app_not_allowed")
             } else {
+                var stage = "display"
                 runCatching {
                     check(ensureDisplayReady(launchHome = false))
+                    stage = "activity"
                     bridge.call(JSONObject().put("op", "launch").put("component", component)).json
                         .also(::filterEngineStatus)
-                }.getOrElse { JSONObject().put("ok", false).put("error", "engine_unavailable") }
+                }.getOrElse {
+                    android.util.Log.w("DDRemote", "Remote app launch failed at $stage: ${it.javaClass.simpleName}")
+                    JSONObject().put("ok", false).put("error", if (stage == "display") "launch_display_unavailable" else "engine_unavailable")
+                }
             }
             if (reply.optBoolean("ok")) onAppOpening()
             reply.put("type", "launch_result")
@@ -1663,7 +1675,9 @@ class RemoteHttpServer(
                         .put("deviceId", outcome.result.id)
                         .put("deviceName", outcome.result.name)))
                 }
-                is PairingRegistry.Redemption.Refused -> json(
+                is PairingRegistry.Redemption.Refused -> if (outcome.reason == PairingRegistry.Refusal.STORAGE_UNAVAILABLE) {
+                    json(503, JSONObject().put("error", "pairing_storage_unavailable"))
+                } else json(
                     403,
                     JSONObject().put("error", "pairing_rejected")
                         .put("reason", outcome.reason.name.lowercase()).put("triesLeft", outcome.triesLeft),
@@ -1674,6 +1688,9 @@ class RemoteHttpServer(
         val token = auth?.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ")
         val device = token?.let { trust.authenticate(it) }
             ?: run {
+                if (!token.isNullOrEmpty() && !trust.storageAvailable()) {
+                    return json(503, JSONObject().put("error", "pairing_storage_unavailable"))
+                }
                 if (!token.isNullOrEmpty()) recordAuthFailure("http")
                 return json(401, JSONObject().put("error", "not_authorized"))
             }
@@ -2212,7 +2229,7 @@ class RemoteHttpServer(
         fun authReply(): String = JSONObject().put("type", "auth_ok")
             .put("session", id)
             .put("engineRecovering", engineRecovering.get())
-            .apply { if (engineRecovering.get() && runCatching(engineNeedsAccess).getOrDefault(false)) put("engineReason", "access") }
+            .apply { if (engineRecovering.get()) engineRecoveryReason()?.let { put("engineReason", it) } }
             .put("iceServers", JSONArray(iceServers)).toString()
 
         fun detachControl(connection: WsConnection, reconnecting: Boolean): Boolean {

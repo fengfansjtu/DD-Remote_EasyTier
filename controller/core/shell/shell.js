@@ -71,7 +71,7 @@
       accountlessTitle: 'EasyTier 跨网连接',
       accountlessRelayHint: '请确认被控端已开启 EasyTier 且两端能访问节点服务器。',
       pairCodeEntry: '输入配对码',
-      pairCode: '6 位配对码', pairCodeHint: '输入 Android 设备上显示的 6 位数字', pairSubmit: '配对',
+      pairCode: '6 位配对码', pairCodeHint: '输入 Android 端「DD远程 › 添加设备」显示的 6 位配对码（非系统无线调试配对码）', pairManualIp: '手动输入 Android IP（可选，用于跨网段/虚拟局域网）', pairSubmit: '配对',
       pairVerifyTitle: '核对设备', pairVerifyLabel: '安全校验码', pairChecking: '正在读取设备校验码…',
       pairVerifyHelp: '核对这组安全校验码是否和 Android 设备屏幕上显示的一致。',
       pairCodesMatch: '一致，配对', pairCodesDiffer: '返回重选',
@@ -228,7 +228,7 @@
       accountlessTitle: 'EasyTier mesh',
       accountlessRelayHint: 'Check that EasyTier is enabled on the Android device and both devices can reach the peer server.',
       pairCodeEntry: 'Enter pairing code',
-      pairCode: '6-digit pairing code', pairCodeHint: 'Enter the 6 digits shown on Android', pairSubmit: 'Pair',
+      pairCode: '6-digit pairing code', pairCodeHint: 'Enter the 6-digit code shown in DD-Remote › Add a device on Android (not Wireless debugging)', pairManualIp: 'Android IP address (optional, for routed/virtual LAN)', pairSubmit: 'Pair',
       pairVerifyTitle: 'Verify device', pairVerifyLabel: 'Verification code', pairChecking: 'Reading the device verification code…',
       pairVerifyHelp: 'Check that this verification code matches the one shown on Android.',
       pairCodesMatch: 'Codes match, pair', pairCodesDiffer: 'Go back',
@@ -1218,6 +1218,11 @@
     keyboardInset = bottom;
     if (helloed) postToFrame({ type: 'keyboard_inset', bottom });
   };
+  let multiWindow = false;
+  window.ddMultiWindow = active => {
+    multiWindow = active === true;
+    if (helloed) postToFrame({ type: 'multi_window', active: multiWindow });
+  };
 
   function showRemote(on) {
     if (on) { showAddDevice(false); togglePrefs(false); closePinAlert(); }
@@ -1404,6 +1409,7 @@
         if (safeArea) postToFrame({ type: 'safe_area', ...safeArea });
         if (nativeKeyboard) postToFrame({ type: 'native_keyboard_ready' });
         if (keyboardInset !== null) postToFrame({ type: 'keyboard_inset', bottom: keyboardInset });
+        if (multiWindow) postToFrame({ type: 'multi_window', active: true });
         {
           const target = e.source;
           const targetOrigin = currentOrigin;
@@ -1525,6 +1531,7 @@
     if (pairPane === 'code' && pane !== 'verify') $('pair-cat-invite').value = '';
     if (pane === 'choice') {
       $('pair-code').value = '';
+      if ($('pair-ip')) $('pair-ip').value = '';
       selectedPairPhone = '';
     }
     pairPane = pane;
@@ -1707,14 +1714,24 @@
     }
   }
 
+  const PRIVATE_IPV4 = /^(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
+  function validManualIp(raw) {
+    const ip = String(raw || '').trim();
+    if (!PRIVATE_IPV4.test(ip)) return '';
+    return ip.split('.').every(part => Number(part) <= 255) ? ip : '';
+  }
+
   function renderPairingPhones() {
     const local = phones.filter(p => p.discoverable && p.route === 'lan');
-    const target = local.length === 1 ? local[0].ip : local.some(p => p.ip === selectedPairPhone) ? selectedPairPhone : '';
-    selectedPairPhone = target;
+    const discoveredTarget = local.length === 1 ? local[0].ip : local.some(p => p.ip === selectedPairPhone) ? selectedPairPhone : '';
+    const manualIpInput = $('pair-ip');
+    const manualIp = manualIpInput ? validManualIp(manualIpInput.value) : '';
+    const target = discoveredTarget || manualIp;
+    selectedPairPhone = discoveredTarget;
     const list = $('pair-device-list');
     $('pair-device-row').hidden = local.length <= 1;
     if (local.length > 1) {
-      const signature = JSON.stringify([target, local.map(p => [p.ip, p.displayName || p.name])]);
+      const signature = JSON.stringify([discoveredTarget, local.map(p => [p.ip, p.displayName || p.name])]);
       if (list.dataset.rendered !== signature) {
         list.dataset.rendered = signature;
         setChildren(list, ...local.map(p => {
@@ -1723,7 +1740,7 @@
           b.className = 'row no-tile';
           b.dataset.ip = p.ip;
           b.setAttribute('role', 'radio');
-          b.setAttribute('aria-checked', String(p.ip === target));
+          b.setAttribute('aria-checked', String(p.ip === discoveredTarget));
           b.innerHTML = '<span class="text"><span class="t-body"></span><span class="t-small"></span></span><span class="check" aria-hidden="true"></span>';
           b.querySelector('.t-body').textContent = p.displayName || p.name;
           b.querySelector('.t-small').textContent = p.ip;
@@ -1739,6 +1756,7 @@
     if (local.length === 1) {
       $('pair-target-name').textContent = `${local[0].displayName || local[0].name} · ${local[0].ip}`;
     }
+    if (manualIpInput) manualIpInput.hidden = local.length > 0;
     const searching = local.length === 0 && Boolean(pairDiscoveryTimer);
     $('pair-discovery-box').hidden = local.length > 0;
     $('pair-discovery-spinner').hidden = !searching;
@@ -1807,6 +1825,10 @@
       $('et-disconnect-btn').disabled = false;
     }
   });
+  $('pair-ip')?.addEventListener('input', () => {
+    pairStatus('pair-code-status');
+    renderPairingPhones();
+  });
   $('pair-code').addEventListener('input', () => {
     const cleaned = String($('pair-code').value || '').replace(/\D+/g, '').slice(0, 6);
     if ($('pair-code').value !== cleaned) $('pair-code').value = cleaned;
@@ -1819,7 +1841,8 @@
   });
   $('pair-code-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const ip = selectedPairPhone;
+    const manual = !selectedPairPhone;
+    const ip = selectedPairPhone || validManualIp($('pair-ip')?.value);
     const code = $('pair-code').value;
     if (!ip || !/^[0-9]{6}$/.test(code) || !lanCodePane() || lanPairing) return;
     stopLanCamera();
@@ -1830,10 +1853,11 @@
     const generation = lanGeneration;
     try {
       // The phone only receives a TLS handshake before the user confirms its key.
-      const verification = await api('/api/lan/verify', { ip, channel: 'lan' });
-      if (generation !== lanGeneration || selectedPairPhone !== ip || $('pair-code').value !== code) return;
+      const verification = await api('/api/lan/verify', manual ? { ip, channel: 'lan', manual: true } : { ip, channel: 'lan' });
+      const activeIp = selectedPairPhone || validManualIp($('pair-ip')?.value);
+      if (generation !== lanGeneration || activeIp !== ip || $('pair-code').value !== code) return;
       if (!/^[0-9a-f]{64}$/.test(verification?.pin)) throw new Error('Invalid device fingerprint');
-      pendingVerification = { ip, code, pin: verification.pin };
+      pendingVerification = manual ? { ip, code, pin: verification.pin, manual: true } : { ip, code, pin: verification.pin };
       showPairPane('verify');
       $('pair-verification-code').textContent = formatPin(verification.pin);
     } catch (_) {

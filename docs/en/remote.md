@@ -34,9 +34,7 @@ through its notification. Controllers share one core and one set of pages across
   `wss://bja-etpbc.teleseon.cn`), or scan/paste a `ddremote://easytier?...` invite link to join
   the mesh and complete SPKI-pinned pairing.
 
-The controller can recover after a network switch. When it can establish a direct WebRTC path,
-video can use it. The authenticated encrypted connection stays available as a fallback. Direct
-and relayed paths may differ in latency and throughput.
+The controller can recover after a network switch. **Local network and EasyTier share the same pairing trust**: controllers pin the Android host's TLS public key and pairing token rather than a single route, so once paired, Local network (including manual IP pairing) and EasyTier mesh reuse the same trust and access password. Connections automatically prefer Local network → direct WebRTC / EasyTier P2P → EasyTier encrypted relay. Direct and relayed paths may differ in latency and throughput.
 
 ![Local, direct and relayed connections](../../assets/images/network-paths.en.svg)
 

@@ -8,6 +8,20 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.3-easytier] - 2026-12-22
+
+- Synced all upstream DD-Remote 0.3.3 fixes and improvements: fixed cold-start crashes, lost pairings after reboot, access password setup/change failures, and Root/Shizuku engine launch issues with clearer guidance when Wireless debugging is off.
+- Improved streaming smoothness and decoder recovery; Android 14 and later now prefer a virtual touchscreen for more reliable locked-screen touch handling.
+- Fixed Windows proxy blank screens and touch-screen PC layout detection; added multi-window support on the Android controller, manual IP pairing for routed/virtual LANs, and active route display in the bottom bar.
+
+## [0.3.3]
+
+- Fixed cold-start crashes, lost pairings after reboot, access password setup/change failures, and Root/Shizuku engine launch issues on affected devices, with clearer guidance when Wireless debugging is off.
+- Improved streaming smoothness and decoder recovery; Android 14 and later now prefer a virtual touchscreen for more reliable locked-screen touch handling.
+- Fixed Windows proxy blank screens and touch-screen PC layout detection; added multi-window support on the Android controller, manual IP pairing for routed/virtual LANs, and active route display in the bottom bar.
+
+When upgrading from 0.3.2, update both the host and controller apps. The iPhone and iPad package requires self-signing. Self-signed Windows and macOS installers may trigger system warnings, and the macOS installer has not been notarized by Apple.
+
 ## [0.3.2-easytier] - 2026-12-19
 
 - Synced all upstream DD-Remote 0.3.2 improvements: improved reachability while locked or in Doze sleep (including EasyTier Doze rebind and battery exemption prompts), fixed virtual desktop / black screen and Task Manager force-stop behavior, hardened key forwarding / Network ADB / proxy CSP / Wi-Fi reattach boundaries, and improved Unpair, wallpaper picking, H.264 high-refresh/foldable/tablet compatibility, WebView layout, and audio reconnect.

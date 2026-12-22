@@ -166,7 +166,7 @@ func onLAN(addr netip.Addr) bool {
 
 func dialLan(ctx context.Context, _, address string) (net.Conn, error) {
 	endpoint, err := netip.ParseAddrPort(address)
-	if err != nil || endpoint.Port() != 47820 {
+	if err != nil || endpoint.Port() != 47820 || !lanAddress(endpoint.Addr()) {
 		return nil, errors.New("invalid local endpoint")
 	}
 	for _, n := range lanNetworks() {
@@ -178,7 +178,11 @@ func dialLan(ctx context.Context, _, address string) (net.Conn, error) {
 			}
 		}
 	}
-	return nil, errors.New("device is outside the connected local network")
+	// Routed private subnets and virtual LANs (e.g. ZeroTier, EasyTier, WireGuard) are not on the
+	// broadcast-domain interface list above; dial via the OS routing table while still requiring a
+	// private IPv4 address and the owner-verified TLS public key.
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	return dialer.DialContext(ctx, "tcp4", address)
 }
 
 // The answer identifies only a candidate endpoint. The sending address is used, never an address

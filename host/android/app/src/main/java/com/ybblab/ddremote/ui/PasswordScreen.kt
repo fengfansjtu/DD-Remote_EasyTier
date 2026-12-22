@@ -3,8 +3,10 @@
 
 package com.ybblab.ddremote.ui
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators
@@ -14,6 +16,8 @@ import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -88,13 +92,34 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
     var showCredentialFallback by remember { mutableStateOf(false) }
     // Each owner check gets a number; a late callback from a cancelled or replaced check must not touch the new one.
     var verificationRequest by remember { mutableIntStateOf(0) }
+    var credentialResultHandler by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val credentialLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val handler = credentialResultHandler
+        credentialResultHandler = null
+        handler?.invoke(result.resultCode == Activity.RESULT_OK)
+    }
     val checkTitle = stringResource(R.string.ui_owner_check)
     val cancelVerification = {
         verificationRequest++
         verificationSignal?.cancel()
         verificationSignal = null
+        credentialResultHandler = null
         pendingPassword = null
         if (phase == PasswordSavePhase.VERIFYING) phase = PasswordSavePhase.IDLE
+    }
+    val launchSystemLockCheck: (title: String, onCancelled: () -> Unit, onConfirmed: () -> Unit) -> Boolean = { title, onCancelled, onConfirmed ->
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        @Suppress("DEPRECATION")
+        val intent = runCatching { keyguard?.createConfirmDeviceCredentialIntent(title, null) }.getOrNull()
+        if (intent == null) {
+            false
+        } else {
+            credentialResultHandler = { ok -> if (ok) onConfirmed() else onCancelled() }
+            runCatching { credentialLauncher.launch(intent); true }.getOrElse {
+                credentialResultHandler = null
+                false
+            }
+        }
     }
     DisposableEffect(Unit) {
         onDispose { cancelVerification() }
@@ -115,6 +140,7 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
             verificationSignal = confirmOwner(
                 context = context,
                 title = checkTitle,
+                launchDeviceCredential = launchSystemLockCheck,
                 onCancelled = { if (request == verificationRequest) verificationSignal = null },
                 onConfirmed = {
                     if (request == verificationRequest) {
@@ -198,6 +224,7 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
                 context = context,
                 title = checkTitle,
                 credentialOnly = credentialOnly,
+                launchDeviceCredential = launchSystemLockCheck,
                 onCancelled = {
                     if (request == verificationRequest) {
                         verificationSignal = null
@@ -444,11 +471,18 @@ internal fun preferredOwnerAuthenticators(strongBiometricStatus: Int, credential
         Authenticators.DEVICE_CREDENTIAL
     }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /** Verifies the owner with a secure screen lock or biometrics before [onConfirmed]. */
 internal fun confirmOwner(
     context: Context,
     title: String,
     credentialOnly: Boolean = false,
+    launchDeviceCredential: ((title: String, onCancelled: () -> Unit, onConfirmed: () -> Unit) -> Boolean)? = null,
     onCancelled: () -> Unit = {},
     onConfirmed: () -> Unit,
 ): CancellationSignal? {
@@ -461,23 +495,34 @@ internal fun confirmOwner(
         context.getSystemService(BiometricManager::class.java)?.canAuthenticate(Authenticators.BIOMETRIC_STRONG)
     }.getOrNull() ?: BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
     val authenticators = preferredOwnerAuthenticators(strongStatus, credentialOnly)
+    // On OEM ROMs where BiometricPrompt(DEVICE_CREDENTIAL) hangs silently without callback,
+    // use KeyguardManager's direct screen-lock Activity intent whenever credential-only is chosen.
+    if (authenticators == Authenticators.DEVICE_CREDENTIAL &&
+        launchDeviceCredential?.invoke(title, onCancelled, onConfirmed) == true
+    ) {
+        return null
+    }
     val signal = CancellationSignal()
     val finished = AtomicBoolean(false)
     val complete: (() -> Unit) -> Unit = { action ->
         if (finished.compareAndSet(false, true)) action()
     }
+    val promptContext = context.findActivity() ?: context
     val started = runCatching {
-        BiometricPrompt.Builder(context)
+        BiometricPrompt.Builder(promptContext)
             .setTitle(title)
             .setAllowedAuthenticators(authenticators)
             .build()
-            .authenticate(signal, context.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            .authenticate(signal, promptContext.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = complete(onConfirmed)
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = complete(onCancelled)
             })
     }
     if (started.isFailure) {
         Log.w("DDRemote", "Owner verification could not start (${started.exceptionOrNull()?.javaClass?.simpleName})")
+        if (launchDeviceCredential?.invoke(title, { complete(onCancelled) }, { complete(onConfirmed) }) == true) {
+            return null
+        }
         complete(onCancelled)
         return null
     }

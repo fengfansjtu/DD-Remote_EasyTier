@@ -231,7 +231,7 @@ final class H264Encoder implements AutoCloseable {
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
             // Real-time priority, and a repeated frame while the picture is still.
             format.setInteger(MediaFormat.KEY_PRIORITY, 0);
-            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
         } else {
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
         }

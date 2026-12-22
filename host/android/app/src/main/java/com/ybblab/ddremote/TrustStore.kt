@@ -33,7 +33,7 @@ class TrustStore(
     private val registry = PairingRegistry(
         now = SystemClock::elapsedRealtime,
         loadRaw = {
-            preferences.getString(KEY_DEVICES, null)?.let { sealed -> runCatching { cipher.openText(sealed) }.getOrDefault("") } ?: ""
+            preferences.getString(KEY_DEVICES, null)?.let { sealed -> cipher.openText(sealed).also { check(it.isNotBlank()) } } ?: ""
         },
         saveRaw = { check(preferences.edit().putString(KEY_DEVICES, cipher.sealText(it)).commit()) },
     )
@@ -93,6 +93,7 @@ class TrustStore(
         when (outcome) {
             is PairingRegistry.Redemption.Paired -> recordPaired(outcome.result, via)
             is PairingRegistry.Redemption.Refused -> {
+                if (outcome.reason == PairingRegistry.Refusal.STORAGE_UNAVAILABLE) return outcome
                 val idleRefusal = outcome.reason == PairingRegistry.Refusal.NO_CODE || outcome.reason == PairingRegistry.Refusal.EXPIRED
                 val now = SystemClock.elapsedRealtime()
                 val cleanName = PairingRegistry.sanitizeField(info.name)
@@ -116,6 +117,7 @@ class TrustStore(
     fun authenticate(token: String): PairingRegistry.TrustedDevice? = registry.authenticate(token)
     fun accepts(token: String): Boolean = registry.accepts(token)
     fun touch(deviceId: String) = registry.touch(deviceId)
+    fun storageAvailable() = registry.storageAvailable()
     fun listDevices(): List<PairingRegistry.TrustedDevice> = registry.listDevices()
     fun device(deviceId: String): PairingRegistry.TrustedDevice? = registry.device(deviceId)
 

@@ -787,9 +787,13 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			http.Error(w, "post only", http.StatusMethodNotAllowed)
 			return
 		}
-		var body struct{ IP, Channel string }
-		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&body)
-		addr, parseErr := netip.ParseAddr(body.IP)
+		var body struct {
+			IP      string
+			Channel string
+			Manual  bool
+		}
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 192)).Decode(&body)
+		addr, parseErr := netip.ParseAddr(strings.TrimSpace(body.IP))
 		if body.Channel == "" {
 			body.Channel = "lan"
 		}
@@ -797,7 +801,7 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			http.Error(w, "invalid local device", http.StatusBadRequest)
 			return
 		}
-		if !h.hasPairingDevice(addr, body.Channel) {
+		if !(body.Manual && body.Channel == "lan") && !h.hasPairingDevice(addr, body.Channel) {
 			http.Error(w, "local device not found", http.StatusNotFound)
 			return
 		}
@@ -822,6 +826,7 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			Code       string
 			Pin        string
 			Channel    string
+			Manual     bool
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
 			http.Error(w, "invalid local invitation", http.StatusBadRequest)
@@ -842,13 +847,13 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 				return
 			}
 		} else if body.Invitation == "" {
-			addr, parseErr := netip.ParseAddr(body.IP)
+			addr, parseErr := netip.ParseAddr(strings.TrimSpace(body.IP))
 			if parseErr != nil || !pairingEndpoint(addr, channel) || !validPairingCode(body.Code) ||
 				!isValidSha256Hex(body.Pin) || body.Pin != strings.ToLower(body.Pin) {
 				http.Error(w, "invalid pairing codes", http.StatusBadRequest)
 				return
 			}
-			if !h.hasPairingDevice(addr, channel) {
+			if !(body.Manual && channel == "lan") && !h.hasPairingDevice(addr, channel) {
 				http.Error(w, "local device not found", http.StatusNotFound)
 				return
 			}
