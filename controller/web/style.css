@@ -82,6 +82,7 @@ button{cursor:pointer}
 .auth-error{min-height:18px;margin:8px 2px 4px;font-size:12px;line-height:16px;color:var(--err);text-align:left}
 .auth-error:empty{margin-bottom:0}
 .auth-btn{height:46px;border-radius:12px;font-size:14px;font-weight:var(--w-semi);margin-top:6px}
+.auth-card .auth-alternative{min-height:44px;margin-top:4px;font-size:13px;color:var(--ink2)}
 .auth-foot{display:flex;align-items:flex-start;justify-content:center;gap:6px;margin:16px 0 0;font-size:11.5px;line-height:16px;color:var(--ink3);text-align:left}
 .auth-foot svg{flex:none;width:13px;height:13px;margin-top:1.5px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .auth-switch{color:var(--ink2)}

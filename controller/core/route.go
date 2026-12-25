@@ -27,6 +27,13 @@ func (ps *proxySet) endpoint(address string) string {
 	return p.target.Hostname()
 }
 
+const (
+	routeProbeTimeout   = 3500 * time.Millisecond
+	routeConfirmDelay   = 400 * time.Millisecond
+	routeConfirmTimeout = 1500 * time.Millisecond
+	routeRequestTimeout = routeProbeTimeout + routeConfirmDelay + routeConfirmTimeout + 500*time.Millisecond
+)
+
 func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) {
 	anchor, err := netip.ParseAddr(address)
 	if err != nil || ps.hub == nil {
@@ -41,13 +48,51 @@ func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) 
 	}
 	defer p.routeMu.Unlock()
 	p.mu.Lock()
-	current := p.target.Hostname()
+	previous := p.target
+	current := previous.Hostname()
 	p.mu.Unlock()
 	target := ps.findRoute(ctx, anchor, current, expected, false)
-	if target != nil {
-		return ps.setRoute(anchor, p, target)
+	if ctx.Err() != nil || target == nil {
+		return "", false
 	}
-	return "", false
+	p.mu.Lock()
+	active := p.active > 0
+	p.mu.Unlock()
+	// Discovery and presence probes can flicker while the control socket is
+	// still serving traffic. Confirm a LAN change independently, but let a
+	// disconnected viewer use the first available route immediately.
+	if active && current != target.Hostname() {
+		oldAddr, _ := netip.ParseAddr(current)
+		newAddr, _ := netip.ParseAddr(target.Hostname())
+		isLAN := func(addr netip.Addr) bool {
+			return lanAddress(addr) && (ps.easytier == nil || !ps.easytier.OwnsIP(addr))
+		}
+		leavingLAN := isLAN(oldAddr)
+		if leavingLAN || isLAN(newAddr) {
+			select {
+			case <-ctx.Done():
+				return "", false
+			case <-time.After(routeConfirmDelay):
+			}
+			check := target.Hostname()
+			if leavingLAN {
+				check = current
+			}
+			probe, cancel := context.WithTimeout(ctx, routeConfirmTimeout)
+			pin, err := ps.probeKey(probe, check)
+			cancel()
+			if ctx.Err() != nil {
+				return "", false
+			}
+			// Stay on LAN if it recovered. Only promote a new LAN path
+			// if the same phone answered both times.
+			reachable := err == nil && pin == expected
+			if (leavingLAN && reachable) || (!leavingLAN && !reachable) {
+				return current, false
+			}
+		}
+	}
+	return ps.setRoute(anchor, p, previous, target)
 }
 
 // A viewer is opened only after a reachable endpoint has proved the phone's identity.
@@ -136,7 +181,7 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 		targets = append(targets, target)
 		go func(i int, ip string) {
 			// Allow dialLan's 3s wake window to finish for a locked phone on Wi-Fi; any faster route still wins after the 400ms grace period.
-			timeout := 3500 * time.Millisecond
+			timeout := routeProbeTimeout
 			if connecting {
 				timeout = max(presenceTimeout(ip), 8*time.Second)
 			}
@@ -160,7 +205,7 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 	}
 	// Pick the highest-ranked candidate that responds. If a lower-ranked route (e.g., Tailscale) is already ready
 	// while a higher-ranked route (e.g., a blackholed LAN IP) has not answered, wait only a brief grace window
-	// before switching to the ready route instead of stalling for the full 1600ms timeout.
+	// before switching to the ready route instead of stalling for the full probe timeout.
 	done := make([]bool, len(targets))
 	remaining := len(targets)
 	bestOK := -1
@@ -210,13 +255,19 @@ func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, e
 	return nil
 }
 
-func (ps *proxySet) setRoute(anchor netip.Addr, p *proxy, target *url.URL) (string, bool) {
+func (ps *proxySet) setRoute(anchor netip.Addr, p *proxy, previous, target *url.URL) (string, bool) {
 	ps.mu.Lock()
 	if ps.byIP[anchor] != p {
 		ps.mu.Unlock()
 		return "", false
 	}
 	p.mu.Lock()
+	// A fresh connection can select a route while a background probe waits.
+	if previous != nil && p.target != previous {
+		p.mu.Unlock()
+		ps.mu.Unlock()
+		return "", false
+	}
 	changed := p.target.Host != target.Host
 	p.target = target
 	p.mu.Unlock()

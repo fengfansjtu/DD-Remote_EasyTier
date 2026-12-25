@@ -303,6 +303,9 @@ sealed class MainForm : Form
             case "phones":
                 ShowShell();
                 break;
+            case "quick_unlock":
+                HandleQuickUnlock(Str(m, "id"), Str(m, "op"), Str(m, "scope"), Str(m, "challenge"));
+                break;
             case "unlock_request":
                 UnlockWithOwner();
                 break;
@@ -587,6 +590,34 @@ sealed class MainForm : Form
     }
 
     // ---- the page's lock asks for this computer's owner: Windows Hello (face, fingerprint or PIN)
+
+    bool quickBusy;
+
+    async void HandleQuickUnlock(string id, string op, string scope, string challenge)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"\A[0-9a-f]{32}\z")) return;
+        var source = shellUrl;
+        object answer = new { id, ok = false };
+        if (!quickBusy)
+        {
+            quickBusy = true;
+            try
+            {
+                if (op == "available")
+                    answer = new { id, ok = await UserConsentVerifier.CheckAvailabilityAsync() == UserConsentVerifierAvailability.Available };
+                else
+                {
+                    var window = Handle;
+                    var reason = strings.UnlockReason;
+                    answer = await Task.Run(() => QuickUnlock.Run(id, op, scope, challenge, window, reason));
+                }
+            }
+            catch (Exception) { } // Cancellation, removed credentials or unsupported Hello provider.
+            finally { quickBusy = false; }
+        }
+        if (quitting || IsDisposed || web.CoreWebView2 == null || source != shellUrl || !IsShell(web.CoreWebView2.Source)) return;
+        Eval($"window.ddQuickResult?.({JsonSerializer.Serialize(answer)})");
+    }
 
     async void UnlockWithOwner()
     {

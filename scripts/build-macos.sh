@@ -27,8 +27,8 @@ cp "$root/LICENSE" "$root/NOTICE" "$root/controller/core/THIRD_PARTY_LICENSES.tx
 cp "$root/easytier-helper/THIRD_PARTY_LICENSES.txt" "$app/Contents/Resources/licenses/easytier-THIRD_PARTY_LICENSES.txt"
 minimum=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
 for arch in arm64 x86_64; do
-  xcrun --sdk macosx swiftc -target "$arch-apple-macos$minimum" -swift-version 5 -O \
-    "$root/controller/macos/DDRemote.swift" -o "$tmp/window-$arch" \
+  xcrun --sdk macosx swiftc -target "$arch-apple-macos$minimum" -swift-version 5 -O -parse-as-library \
+    "$root/controller/macos/DDRemote.swift" "$root/controller/apple/QuickUnlock.swift" -o "$tmp/window-$arch" \
     -framework AppKit -framework AVFoundation -framework Vision -framework WebKit -framework LocalAuthentication -framework Security
 done
 lipo -create "$tmp/window-arm64" "$tmp/window-x86_64" -output "$app/Contents/MacOS/DDRemote"

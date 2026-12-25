@@ -71,18 +71,18 @@ jobs:
           echo "file=$file" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: linux-${{ matrix.arch }}
+          compression-level: 0
+          name: package-linux-${{ matrix.arch }}
           path: ${{ steps.linux_package.outputs.file }}
           if-no-files-found: error
 
-  build:
-    needs: linux
-    runs-on: macos-26
+  android:
+    runs-on: ubuntu-24.04
     environment: release
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [android, android-controller]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -114,6 +114,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
@@ -124,18 +125,6 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: controller/core/go.mod
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: linux-*
-          merge-multiple: true
-          path: dist/${{ env.VERSION }}
-      - name: Install desktop packaging tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install osslsigncode makensis
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -144,6 +133,79 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "DDREMOTE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build signed APK
+        env:
+          TARGET: ${{ matrix.target }}
+          DDREMOTE_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          DDREMOTE_KEY_ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          DDREMOTE_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: scripts/dist.sh "$TARGET"
+      - name: Delete signing file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - name: Verify Android signatures and certificate
+        env:
+          EXPECTED: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          expected=$(printf '%s' "$EXPECTED" | tr 'A-F' 'a-f' | tr -d ':')
+          test -n "$expected"
+          for apk in dist/"$VERSION"/*-android.apk; do
+            # Host has minSdk 33, where apksigner only evaluates v3 by default; pass min-sdk 24 to verify both v2 and v3.
+            signatures=$("$apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk")
+            printf '%s\n' "$signatures" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" || { echo "Missing v2 signature on $apk"; exit 1; }
+            printf '%s\n' "$signatures" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" || { echo "Missing v3 signature on $apk"; exit 1; }
+            digests=$(printf '%s\n' "$signatures" | sed -n 's/.*certificate SHA-256 digest: //p')
+            test "$(printf '%s\n' "$digests" | wc -l | tr -d ' ')" = "1" || { echo "Unexpected signer count for $apk"; exit 1; }
+            test "$digests" = "$expected" || { echo "Unexpected certificate for $apk"; exit 1; }
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          compression-level: 0
+          if-no-files-found: error
+          name: package-${{ matrix.target }}
+          path: dist/${{ env.VERSION }}/*-android.apk
+
+  desktop:
+    runs-on: macos-26
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ybblab/DD-Remote
+          ref: ${{ inputs.build_only && inputs.revision || format('refs/tags/{0}', inputs.tag) }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed revision is on public main
+        env:
+          REVIEWED_REVISION: ${{ inputs.revision }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_REVISION"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Tag matches VERSION
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+          SELF_SIGNED: ${{ inputs.self_signed }}
+        run: |
+          test "$SELF_SIGNED" != true || test "$BUILD_ONLY" = true
+          version=$(tr -d '[:space:]' < VERSION)
+          test "$RELEASE_TAG" = "v$version" || { echo "tag $RELEASE_TAG does not match VERSION $version"; exit 1; }
+          case "$version" in *-dev*) echo "VERSION $version is a development version"; exit 1 ;; esac
+          host_code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' host/android/app/build.gradle.kts | head -1)
+          ctrl_code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' controller/android/app/build.gradle.kts | head -1)
+          test -n "$host_code" && test "$host_code" = "$ctrl_code" || { echo "versionCode mismatch: host=$host_code controller=$ctrl_code"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: controller/core/go.mod
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install desktop packaging tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install osslsigncode makensis
       - name: Prepare desktop signing
         if: ${{ !inputs.build_only }}
         env:
@@ -213,9 +275,6 @@ jobs:
         env:
           BUILD_ONLY: ${{ inputs.build_only }}
           SELF_SIGNED: ${{ inputs.self_signed }}
-          DDREMOTE_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          DDREMOTE_KEY_ALIAS: ${{ secrets.SIGNING_ALIAS }}
-          DDREMOTE_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           DDREMOTE_MACOS_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
           DDREMOTE_MACOS_NOTARY_KEY_ID: ${{ vars.MACOS_NOTARY_KEY_ID }}
           DDREMOTE_MACOS_NOTARY_ISSUER: ${{ vars.MACOS_NOTARY_ISSUER }}
@@ -230,31 +289,66 @@ jobs:
           else
             test -n "$DDREMOTE_MACOS_IDENTITY" && test "$DDREMOTE_MACOS_IDENTITY" != "-"
           fi
-          scripts/dist.sh all
+          scripts/dist.sh desktop
       - name: Delete signing files
         if: always()
         run: |
           dir="$RUNNER_TEMP/ddremote-signing"
           # The GitHub-hosted VM is discarded after this job, including its temporary certificate trust settings.
-          rm -f "$RUNNER_TEMP/release.jks" "$dir/release.keychain-db" "$dir/mac.p12" "$dir/notary.p8" \
+          rm -f "$dir/release.keychain-db" "$dir/mac.p12" "$dir/notary.p8" \
             "$dir/windows.pfx" "$dir/windows-password" "$dir/ybblab.p12" "$dir/ybblab.pem"
-      - name: Check both Android signing certificates
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          compression-level: 0
+          if-no-files-found: error
+          name: package-desktop
+          path: |
+            dist/${{ env.VERSION }}/*.dmg
+            dist/${{ env.VERSION }}/*.ipa
+            dist/${{ env.VERSION }}/*.exe
+
+  build:
+    needs: [linux, android, desktop]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ybblab/DD-Remote
+          ref: ${{ inputs.build_only && inputs.revision || format('refs/tags/{0}', inputs.tag) }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed revision is on public main
         env:
-          EXPECTED: ${{ vars.SIGNING_CERT_SHA256 }}
+          REVIEWED_REVISION: ${{ inputs.revision }}
         run: |
-          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          expected=$(printf '%s' "$EXPECTED" | tr 'A-F' 'a-f' | tr -d ':')
-          test -n "$expected"
-          for role in Host Controller; do
-            apk="dist/$VERSION/DD-Remote-$role-$VERSION-android.apk"
-            # Host has minSdk 33, where apksigner only evaluates v3 by default; pass min-sdk 24 to verify both v2 and v3.
-            signatures=$("$apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk")
-            printf '%s\n' "$signatures" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" || { echo "Missing v2 signature on $apk"; exit 1; }
-            printf '%s\n' "$signatures" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" || { echo "Missing v3 signature on $apk"; exit 1; }
-            digests=$(printf '%s\n' "$signatures" | sed -n 's/.*certificate SHA-256 digest: //p')
-            test "$(printf '%s\n' "$digests" | wc -l | tr -d ' ')" = "1" || { echo "Unexpected signer count for $apk"; exit 1; }
-            test "$digests" = "$expected" || { echo "Unexpected certificate for $apk"; exit 1; }
-          done
+          test "$(git rev-parse HEAD)" = "$REVIEWED_REVISION"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Tag matches VERSION
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+          SELF_SIGNED: ${{ inputs.self_signed }}
+        run: |
+          test "$SELF_SIGNED" != true || test "$BUILD_ONLY" = true
+          version=$(tr -d '[:space:]' < VERSION)
+          test "$RELEASE_TAG" = "v$version" || { echo "tag $RELEASE_TAG does not match VERSION $version"; exit 1; }
+          case "$version" in *-dev*) echo "VERSION $version is a development version"; exit 1 ;; esac
+          host_code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' host/android/app/build.gradle.kts | head -1)
+          ctrl_code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' controller/android/app/build.gradle.kts | head -1)
+          test -n "$host_code" && test "$host_code" = "$ctrl_code" || { echo "versionCode mismatch: host=$host_code controller=$ctrl_code"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist/${{ env.VERSION }}
+      - name: Generate checksums and localized update manifest
+        run: scripts/dist.sh manifest
       - name: Verify the update manifest covers all release assets
         run: |
           cd "dist/$VERSION"
@@ -270,6 +364,7 @@ jobs:
         if: ${{ success() && inputs.build_only }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
+          compression-level: 0
           name: DD-Remote-${{ env.VERSION }}-verification
           path: dist/${{ env.VERSION }}/*
           if-no-files-found: error

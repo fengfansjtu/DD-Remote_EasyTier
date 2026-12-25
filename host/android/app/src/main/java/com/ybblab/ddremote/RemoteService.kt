@@ -57,7 +57,10 @@ class RemoteService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             if (destroyed || intentionalStop) return
             val op = when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> "screen_locked"
+                Intent.ACTION_SCREEN_OFF -> {
+                    logStandbyRestrictions()
+                    "screen_locked"
+                }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> "screen_unlocked"
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                     // Leaving Deep Doze: refresh EasyTier whose sockets may have stalled while idle.
@@ -189,7 +192,8 @@ class RemoteService : Service() {
                 val active = currentServer.hasActiveControllers()
                 if (!active && !currentServer.isDisplayActive()) return
                 val health = app.bridge.call("display_health").json
-                if (health.optBoolean("ok")) return
+                // The display may be alive even though launching the desktop failed.
+                if (health.optBoolean("ok") && currentServer.isDisplayActive()) return
                 if (!active) {
                     currentServer.releaseDisplayIfIdle(force = true)
                     return
@@ -371,7 +375,21 @@ class RemoteService : Service() {
         }
     }
 
-    // Keep CPU and Wi-Fi reachable while this user-started foreground session stays on, even before a controller connects.
+    private fun logStandbyRestrictions() {
+        runCatching {
+            val power = getSystemService(PowerManager::class.java) ?: return
+            val batteryOptimized = !power.isIgnoringBatteryOptimizations(packageName)
+            val standbyRestricted = power.isLowPowerStandbyEnabled &&
+                (Build.VERSION.SDK_INT < 34 || !power.isExemptFromLowPowerStandby)
+            if (batteryOptimized || standbyRestricted) {
+                android.util.Log.w("DDRemote", "Screen-off network may be restricted " +
+                    "(batteryOptimized=$batteryOptimized, lowPowerStandby=$standbyRestricted)")
+            }
+        }.onFailure { android.util.Log.w("DDRemote", "Could not check standby restrictions", it) }
+    }
+
+    // Keep the CPU available during the entire user-started session, including before the first connection.
+    @Suppress("DEPRECATION") // Android 13 supports a screen-off Wi-Fi lock.
     @SuppressLint("WakelockTimeout")
     private fun armStandby() {
         if (keepReady) return
@@ -382,14 +400,19 @@ class RemoteService : Service() {
                 acquire()
             }
         standbyWifiLock = runCatching {
+            // From API 34 HIGH_PERF maps to LOW_LATENCY, effective only in the foreground
+            // with the screen on. Keep that optimization, but rely on network recovery after idle.
+            val mode = if (Build.VERSION.SDK_INT < 34) WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                else WifiManager.WIFI_MODE_FULL_LOW_LATENCY
             applicationContext.getSystemService(WifiManager::class.java)
-                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, STANDBY_WIFI_LOCK)
+                ?.createWifiLock(mode, STANDBY_WIFI_LOCK)
                 ?.apply {
                     setReferenceCounted(false)
                     acquire()
                 }
-        }.getOrNull()
+        }.onFailure { android.util.Log.w("DDRemote", "Could not acquire session Wi-Fi lock", it) }.getOrNull()
         keepReady = true
+        logStandbyRestrictions()
     }
 
     private fun releaseStandby() {

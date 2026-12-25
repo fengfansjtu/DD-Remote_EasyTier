@@ -513,6 +513,15 @@ func (ts *tokenStore) loadLocked() map[string]string {
 	return ts.cached
 }
 
+// Scope native keys to the pinned phone and this pairing, independent of network route.
+func quickScope(pin, token string) string {
+	if pin == "" || token == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("DD-Remote quick scope v1\x00" + pin + "\x00" + token))
+	return hex.EncodeToString(sum[:])
+}
+
 func (ps *proxySet) tokenIdentity(ip string) string { return ps.pinFor(ip) }
 
 // Convert existing disk keys once using the previously verified address bindings.
@@ -1052,7 +1061,7 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 		p := proxies.byIP[id]
 		proxies.mu.Unlock()
 		if p != nil {
-			proxies.setRoute(id, p, target)
+			proxies.setRoute(id, p, nil, target)
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"url":      fmt.Sprintf("http://127.0.0.1:%d/_dd_auth?k=%s", port, url.QueryEscape(proxyKey)),
@@ -1069,7 +1078,7 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			http.Error(w, "invalid device", http.StatusBadRequest)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), routeRequestTimeout)
 		defer cancel()
 		endpoint, changed := proxies.reroute(ctx, body.IP)
 		w.Header().Set("Content-Type", "application/json")
@@ -1079,7 +1088,9 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
 		case http.MethodGet:
-			json.NewEncoder(w).Encode(map[string]any{"token": proxies.tokens.get(proxies.tokenIdentity(r.URL.Query().Get("ip")))})
+			pin := proxies.tokenIdentity(r.URL.Query().Get("ip"))
+			token := proxies.tokens.get(pin)
+			json.NewEncoder(w).Encode(map[string]any{"token": token, "quickScope": quickScope(pin, token)})
 		case http.MethodPost:
 			var body struct{ IP, Token string }
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {

@@ -117,6 +117,7 @@ private final class KeyProxy: UITextField {
 
 final class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate, NetServiceBrowserDelegate, NetServiceDelegate, UITextFieldDelegate {
     private var web: WKWebView!
+    private let quickUnlock = QuickUnlock()
     private let host = CoreHost()
     private let worker = DispatchQueue(label: "ddremote.core")
     /// iOS tells the core nothing when the phone moves to another network; this watches for it.
@@ -545,6 +546,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKScriptMess
             showShell()
         case "lan_discover":
             browseLocalDevices()
+        case "quick_unlock":
+            quickUnlock.handle(body, web: web, port: port, reason: zh() ? "解锁 DD远程 的远程画面" : "Unlock the DD-Remote screen")
         case "unlock_request":
             unlockWithOwner()
         case "language":

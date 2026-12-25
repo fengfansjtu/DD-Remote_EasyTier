@@ -33,7 +33,7 @@ import java.util.Set;
  * and hands its protected Binder to the owning app only after verifying package identity.
  */
 public final class EngineMain {
-    public static final int PROTOCOL_VERSION = 21;
+    public static final int PROTOCOL_VERSION = 22;
     private static final int MAX_FRAME = 512 * 1024;
     private static final int DEFAULT_WIDTH = 720, DEFAULT_HEIGHT = 1280, DEFAULT_DENSITY = 320;
     private static final int MIN_SIDE = 360, MAX_SIDE = 3840, MAX_PIXELS = 4_700_000;
@@ -519,6 +519,8 @@ public final class EngineMain {
                 result.put("protocol", PROTOCOL_VERSION);
                 result.put("pid", Process.myPid());
                 result.put("interactive", info.getBoolean("interactive"));
+                result.put("virtualTouchscreen", info.getBoolean("virtualTouchscreen"));
+                result.put("displayGroup", info.getInt("displayGroup"));
                 result.put("activityCount", info.getInt("activityCount"));
                 result.put("topComponent", info.getString("topComponent"));
                 result.put("leakedToDefaultDisplay", info.getBoolean("leakedToDefaultDisplay"));

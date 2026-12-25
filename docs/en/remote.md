@@ -40,8 +40,18 @@ The controller can recover after a network switch. **Local network and EasyTier 
 
 ## Access and privacy
 
-Pairing is revocable and remote control requires the host's access password. A second
-controller needs to confirm takeover before it can replace the active controller. The host
+Enter the host's access password the first time you connect. On supported controllers,
+choose **Enable device authentication** to use Face ID, Touch ID, Windows Hello or Android system
+authentication automatically on subsequent connections. After cancelling, retry or select
+**Use access password**. Manage each pairing in **Settings → Device authentication**.
+Enabling it from settings requires the access password again.
+
+Each unlock signs a one-time challenge locally. The host stores the public key. Biometric
+data stays on the controller, and the controller does not save the access password.
+Changing the password or revoking the pairing invalidates device authentication.
+Unsupported controllers, including Linux, use the access password.
+
+A second controller needs to confirm takeover before it can replace the active controller. The host
 requires notifications while remote access is active and alerts the owner when a remote app
 uses the camera, microphone or location.
 

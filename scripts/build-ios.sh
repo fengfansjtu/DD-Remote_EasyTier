@@ -50,7 +50,7 @@ xcrun -sdk "$sdk" swiftc -swift-version 5 -O -target "$target" -parse-as-library
   -F "$core/$slice" -framework Ddcore \
   -framework UIKit -framework WebKit -framework LocalAuthentication -framework Security \
   -framework SystemConfiguration -framework Network -lresolv \
-  $link "$src/DDRemote.swift" -o "$app/DDRemote"
+  $link "$src/DDRemote.swift" "$root/controller/apple/QuickUnlock.swift" -o "$app/DDRemote"
 cp "$src/Info.plist" "$app/Info.plist"
 build_num=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' "$root/controller/android/app/build.gradle.kts" | head -1)
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${version%%-*}" "$app/Info.plist"

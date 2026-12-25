@@ -143,6 +143,8 @@ class EasyTierManager(
     @Volatile private var wanted = false
     @Volatile private var currentLocalServer = "127.0.0.1:47820"
     @Volatile private var helperStartedAt = 0L
+    @Volatile private var networkBlocked = false
+    private var rebindPending = false
     private var lastForceRebindAt = 0L
     private var nextStartAt = 0L
 
@@ -267,6 +269,7 @@ class EasyTierManager(
         }
         process = child
         helperStartedAt = SystemClock.elapsedRealtime()
+        rebindPending = false
 
         val initPayload = JSONObject()
             .put("cmd", "init")
@@ -335,16 +338,23 @@ class EasyTierManager(
 
     @Synchronized
     fun networkMayHaveChanged(forceRebind: Boolean = false) {
+        if (forceRebind) rebindPending = true
         if (process?.isAlive != true) {
-            if (forceRebind) maintainConnection(currentLocalServer)
+            if (rebindPending) maintainConnection(currentLocalServer)
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (forceRebind && wanted && enabled &&
+        val hasRoute = runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            cm?.activeNetwork?.let { cm.getLinkProperties(it)?.interfaceName }?.isNotBlank() == true
+        }.getOrDefault(false)
+        if (rebindPending && wanted && enabled && hasRoute && !networkBlocked &&
             now - helperStartedAt >= REBIND_COOLDOWN_MS &&
             now - lastForceRebindAt >= REBIND_COOLDOWN_MS
         ) {
-            // After Doze or background network blocking, UDP/TCP sockets can be half-open; restart cleanly.
+            // After Doze, background network blocking, or a lost-and-recovered link, UDP/TCP sockets
+            // can remain half-open even when the IP stays the same; restart cleanly once the link is ready.
+            rebindPending = false
             lastForceRebindAt = now
             restartProcess()
             return
@@ -383,38 +393,43 @@ class EasyTierManager(
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var lastNetwork: Network? = null
-            private var blocked = false
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (networkCallback !== this) return
                 val switched = lastNetwork != network
+                if (switched) networkBlocked = false
                 lastNetwork = network
-                if (switched) networkMayHaveChanged()
+                if (switched || rebindPending) networkMayHaveChanged(forceRebind = rebindPending)
             }
 
             override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
-                val wasBlocked = this.blocked
-                this.blocked = blocked
+                if (networkCallback !== this || lastNetwork != network) return
+                val wasBlocked = networkBlocked
+                networkBlocked = blocked
                 if (wasBlocked && !blocked) {
                     networkMayHaveChanged(forceRebind = true)
                 }
             }
 
             override fun onLost(network: Network) {
-                if (lastNetwork == network) {
-                    lastNetwork = null
-                    blocked = false
-                    networkMayHaveChanged()
-                }
+                if (networkCallback !== this || lastNetwork != network) return
+                lastNetwork = null
+                networkBlocked = false
+                // Even returning to the same interface and IP after standby can leave stale sockets.
+                networkMayHaveChanged(forceRebind = true)
             }
         }
-        if (runCatching { connectivity.registerDefaultNetworkCallback(callback) }.isSuccess) {
-            networkCallback = callback
+        networkCallback = callback
+        if (runCatching { connectivity.registerDefaultNetworkCallback(callback) }.isFailure) {
+            networkCallback = null
         }
     }
 
     private fun unwatchNetwork() {
         val callback = networkCallback ?: return
         networkCallback = null
+        networkBlocked = false
+        rebindPending = false
         runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
     }
 

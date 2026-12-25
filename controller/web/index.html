@@ -40,7 +40,12 @@
           <span class="auth-badge"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg></span>
         </div>
         <h1 id="lock-name" class="auth-name" data-i18n="thisPhoneTitle">This Android device</h1>
-        <p class="auth-sub" data-i18n="lockTitle">Enter the access password</p>
+        <div id="system-lock" class="auth-form" hidden>
+          <p id="system-status" class="auth-sub" role="status"></p>
+          <button id="quick-sign" class="btn primary auth-btn" type="button"></button>
+          <button id="use-password" class="btn-text auth-alternative" type="button" data-i18n="usePassword">Use access password</button>
+        </div>
+        <p id="lock-title" class="auth-sub" data-i18n="lockTitle">Enter the access password</p>
         <form id="lock-form" class="auth-form" autocomplete="off" onsubmit="return false">
           <label class="auth-field">
             <svg class="auth-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8M16 7l2.5 2.5M14 9l2 2"/></svg>
@@ -51,8 +56,14 @@
           </label>
           <p id="lock-error" class="auth-error" role="alert"></p>
           <button id="unlock" class="btn primary auth-btn" type="button" data-i18n="unlock">Unlock</button>
+          <button id="use-system" class="btn-text auth-alternative" type="button" hidden></button>
         </form>
-        <p class="auth-foot">
+        <div id="quick-offer" class="auth-form" hidden>
+          <p class="auth-sub" data-i18n="quickExplain">Use system authentication on this controller next time. Your biometric data stays on this device.</p>
+          <button id="quick-enable" class="btn primary auth-btn" type="button" data-i18n="quickEnable">Enable device authentication</button>
+          <button id="quick-skip" class="btn-text auth-btn" type="button" data-i18n="quickSkip">Not now</button>
+        </div>
+        <p id="lock-help" class="auth-foot">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z"/><path d="m9.5 12 1.8 1.8 3.5-3.6"/></svg>
           <span data-i18n="lockHelp">The password is set on the Android device and can only be changed there.</span>
         </p>
@@ -210,6 +221,10 @@
                 <div class="stat"><span class="t-caption" data-i18n="stRate">Bitrate</span><b id="st-rate">–</b></div>
                 <div class="stat"><span class="t-caption" data-i18n="stStream">Picture</span><b id="st-stream">–</b></div>
               </div>
+              <button id="quick-setting" class="row no-tile" type="button" role="switch" aria-checked="false" hidden>
+                <span class="text"><span class="t-body" data-i18n="quickTitle">Device authentication</span></span>
+                <span class="value" id="quick-state"></span>
+              </button>
               <button id="all-phones-row" class="row conn-all" type="button" hidden>
                 <span class="tile"><svg viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/></svg></span>
                 <span class="text"><span class="t-body" data-i18n="allPhones">All Android devices</span></span>

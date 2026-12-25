@@ -167,7 +167,7 @@ class RemoteHttpServer(
             val direct = link?.ready == true && session.directVideo
             // During a probe the fallback is still sending every frame. A key frame is enough to try the direct path.
             val trial = isKey && SystemClock.elapsedRealtime() < session.probeVideoUntil
-            val rtcResult = if (link?.ready == true && (direct || trial)) link.sendVideo(streamId, ptsUs, isKey, data)
+            val rtcResult = if (link?.ready == true && (direct || trial)) link.sendVideo(streamId, ptsUs, isKey, data, videoBitrate)
                 else OutboundQueue.Offer.DROPPED
             val result = if (direct) rtcResult else {
                 val packet = wsPacket ?: ByteArray(14 + data.size).also {
@@ -181,7 +181,8 @@ class RemoteHttpServer(
                     if (isKey && it != OutboundQueue.Offer.DROPPED) session.pictureShown = true
                 }
             }
-            if (result == OutboundQueue.Offer.RESYNC || rtcResult == OutboundQueue.Offer.RESYNC) requestKeyFrame()
+            if (rtcResult == OutboundQueue.Offer.RESYNC) scheduleRtcResync()
+            else if (result == OutboundQueue.Offer.RESYNC) requestKeyFrame()
             if (result == OutboundQueue.Offer.RESYNC && quality.onCongestion()) applyQuality()
         }
     }
@@ -196,6 +197,7 @@ class RemoteHttpServer(
     )
     @Volatile private var presetName = "ultra"
     @Volatile private var bitrateCap = Int.MAX_VALUE
+    @Volatile private var videoBitrate = presets.getValue(presetName).bitrate
     private var qualityThread: Thread? = null
 
     /** Apply the latest requested limits in order so an old resize cannot overwrite the new preset. */
@@ -213,6 +215,7 @@ class RemoteHttpServer(
                     bridge.call(JSONObject().put("op", "quality").put("fps", level.fps)
                         .put("bitrate", bitrate).put("scale", preset.scalePermille))
                 }
+                videoBitrate = bitrate
                 val msg = JSONObject().put("type", "quality").put("fps", level.fps).put("kbps", bitrate / 1000)
                     .put("preset", name).toString()
                 wsSessions.forEach { it.enqueueText(msg) }
@@ -301,7 +304,7 @@ class RemoteHttpServer(
         wsSessions.any { it.acceptsTraffic }
     }
 
-    internal fun isDisplayActive(): Boolean = displayActive
+    internal fun isDisplayActive(): Boolean = synchronized(displayLock) { displayActive }
 
     /**
      * Brings up the isolated virtual display lazily when an authorized, unlocked controller connects
@@ -316,12 +319,12 @@ class RemoteHttpServer(
             val health = runCatching { bridge.call("display_health").json }.getOrNull() ?: return false
             val existingId = health.optInt("display", -1)
             if (existingId > 0 && health.optBoolean("ok")) {
-                activeDisplayId = existingId
-                displayActive = true
                 if (launchHome && !wasActive) {
                     val status = runCatching { bridge.call("status").json }.getOrNull()
-                    if (status?.optString("topComponent").isNullOrEmpty()) runCatching { bridge.call("home") }
+                    if (status?.optString("topComponent").isNullOrEmpty() && !launchDisplayHome()) return false
                 }
+                activeDisplayId = existingId
+                displayActive = true
                 readDisplaySize()
                 return true
             }
@@ -333,12 +336,20 @@ class RemoteHttpServer(
                 displayActive = false
                 return false
             }
+            if (launchHome && !launchDisplayHome()) return false
             activeDisplayId = started.getInt("display")
             displayActive = true
-            if (launchHome) runCatching { bridge.call("home") }
             readDisplaySize()
             true
         }
+
+    private fun launchDisplayHome(): Boolean {
+        if (runCatching { bridge.call("home").json.optBoolean("ok") }.getOrDefault(false)) return true
+        Log.w("DDRemote", "Virtual desktop failed to start")
+        displayActive = false
+        activeDisplayId = android.view.Display.INVALID_DISPLAY
+        return false
+    }
 
     /** Releases the virtual display when no controllers remain after the grace period (or immediately if forced). */
     internal fun releaseDisplayIfIdle(force: Boolean = false): Boolean = synchronized(displayLock) {
@@ -412,6 +423,16 @@ class RemoteHttpServer(
     }
 
     private val keyFrameRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    // Let the data channel drain first. A key frame sent into a full queue would trigger another RESYNC.
+    private val rtcResyncPending = AtomicBoolean(false)
+    private fun scheduleRtcResync() {
+        if (!rtcResyncPending.compareAndSet(false, true)) return
+        networkHandler.postDelayed({
+            rtcResyncPending.set(false)
+            if (running && wsSessions.any { it.acceptsTraffic && it.wantsH264 && it.rtc?.ready == true }) requestKeyFrame()
+        }, RtcLink.VIDEO_QUEUE_MS)
+    }
 
     /** A slow viewer dropped video; ask the encoder for a fresh key frame, at most one request in flight. */
     private fun requestKeyFrame() {
@@ -672,11 +693,15 @@ class RemoteHttpServer(
     }
 
     @Synchronized internal fun closeLan() {
-        val entry = lan.getAndSet(null) ?: return
+        // Serialize disabling the listener with an authenticated control handoff.
+        val (entry, victims) = synchronized(sessionLock) {
+            val entry = lan.getAndSet(null) ?: return
+            val victims = wsSessions.filter { it.lanEntry === entry }
+            victims.forEach { it.stopTraffic() }
+            entry to victims
+        }
         runCatching { entry.socket.close() }
         entry.clients.forEach { runCatching { it.close() } }
-        val victims = wsSessions.filter { it.lanEntry === entry }
-        victims.forEach { it.stopTraffic() }
         if (victims.isNotEmpty()) {
             val finish = {
                 victims.forEach { it.close() }
@@ -912,6 +937,7 @@ class RemoteHttpServer(
         val resume = auth.optString("resumeSession")
         var replaced = emptyList<WsSession>()
         var replacedControl: WsConnection? = null
+        var replacedVideo: WsConnection? = null
         var refusedBy: String? = null
         var reused = false
         val session = synchronized(sessionLock) {
@@ -919,12 +945,17 @@ class RemoteHttpServer(
             val live = wsSessions.filter { it.acceptsTraffic }
             val now = SystemClock.elapsedRealtime()
             val resuming = live.firstOrNull {
-                it.matches(token, grant, viaMesh, lanEntry) &&
-                    (it.id == resume && it.canResume(now) || it.isHttpOnly())
+                // Only an explicit resume can carry the authenticated RTC peer to a new listener.
+                // HTTP promotion remains scoped to its original route.
+                it.deviceId == device.id && it.token == token && it.unlockGrant == grant &&
+                    ((it.id == resume && it.canResume(now)) ||
+                        (it.isHttpOnly() && it.sameRoute(viaMesh, lanEntry)))
             }
             if (resuming != null) {
                 if (resuming.isHttpOnly()) resuming.wantsH264 = auth.optString("video") == "h264"
-                replacedControl = resuming.replaceControl(control)
+                val migrated = !resuming.sameRoute(viaMesh, lanEntry)
+                if (migrated) replacedVideo = resuming.moveRoute(viaMesh, lanEntry)
+                replacedControl = resuming.replaceControl(control, migrated)
                 reused = true
                 resuming
             } else {
@@ -950,6 +981,7 @@ class RemoteHttpServer(
         }
         var reconnecting = true
         try {
+            replacedVideo?.close()
             replacedControl?.close()
             if (replaced.isNotEmpty()) handOver(replaced, closeReason("taken_over", device.name))
             session.startAudit.get()
@@ -1031,7 +1063,7 @@ class RemoteHttpServer(
         admission.release()
         socket.soTimeout = VIDEO_IDLE_TIMEOUT_MS
         socket.sendBufferSize = 64 * 1024
-        if (!session.attachVideo(connection)) return
+        if (!session.attachVideo(connection, lanEntry)) return
         try {
             connection.enqueueText("{\"type\":\"media_ok\"}")
             connection.startWriter("remote-ws-video")
@@ -1075,7 +1107,7 @@ class RemoteHttpServer(
             // An ICE restart renegotiates the same authenticated link after a network change, keeping its channels.
             "rtc_restart" -> {
                 val offer = msg.optString("sdp")
-                if (offer.isNotBlank() && offer.length <= 100_000) attempt.link?.handleOffer(offer)
+                if (offer.isNotBlank() && offer.length <= 100_000) attempt.link?.handleOffer(offer, session.iceServers)
             }
             "rtc_ice" -> attempt.link?.addIce(msg)
             "rtc_cancel" -> session.clearRtc(attempt)
@@ -1120,7 +1152,7 @@ class RemoteHttpServer(
                     true
                 }
             }
-            if (current) link.handleOffer(offer) else link.close()
+            if (current) link.handleOffer(offer, session.iceServers) else link.close()
         }.onFailure {
             Log.w("DDRemote", "WebRTC unavailable: ${it.javaClass.simpleName}")
             signal(JSONObject().put("type", "rtc_error").put("reason", "phone could not start WebRTC"))
@@ -1698,6 +1730,7 @@ class RemoteHttpServer(
         if (request.path == "/api/lock" && request.method == "GET") {
             val status = lock.status(device.id)
             return json(200, JSONObject().put("required", true).put("numeric", status.numeric)
+                .put("quickSupported", true).put("quickEnabled", lock.quickEnabled(device.id))
                 .put("triesLeft", status.triesLeft).put("retryAfterMs", status.retryAfterMs))
                 .copy(preAuthKeepAlive = true)
         }
@@ -1708,6 +1741,33 @@ class RemoteHttpServer(
             return unlock(device, bodyJson(request).optString("password"))
         }
         val unlockGrant = request.headers["x-dd-unlock"]
+        if (request.method == "POST" && request.path.startsWith("/api/quick/")) {
+            admission.release()
+            return when (request.path) {
+                "/api/quick/challenge" -> {
+                    val challenge = lock.quickChallenge(device.id)
+                        ?: return json(403, JSONObject().put("error", "quick_unavailable"))
+                    json(200, JSONObject().put("challenge", challenge))
+                }
+                "/api/quick/unlock" -> {
+                    val body = bodyJson(request)
+                    val result = lock.quickUnlock(device.id, body.optString("challenge"), body.optString("signature"))
+                        ?: return json(403, JSONObject().put("error", "quick_unavailable"))
+                    unlocked(device, result)
+                }
+                "/api/quick/enable" -> {
+                    val body = bodyJson(request)
+                    if (lock.enableQuick(device.id, unlockGrant, body.optString("algorithm"), body.optString("publicKey"))) {
+                        json(200, JSONObject().put("ok", true))
+                    } else json(403, JSONObject().put("error", "password_required"))
+                }
+                "/api/quick/disable" -> {
+                    if (lock.disableQuick(device.id, unlockGrant)) json(200, JSONObject().put("ok", true))
+                    else json(403, JSONObject().put("error", "locked"))
+                }
+                else -> json(404, JSONObject().put("error", "not_found"))
+            }
+        }
         val backgroundPoll = request.method == "GET" && (request.path == "/api/status" || request.path == "/api/frame")
         val lockOk = if (backgroundPoll) lock.isActive(device.id, unlockGrant) else lock.allows(device.id, unlockGrant)
         if (!lockOk) return json(403, JSONObject().put("error", "locked"))
@@ -2020,6 +2080,12 @@ class RemoteHttpServer(
         }
     }
 
+    private fun unlocked(device: PairingRegistry.TrustedDevice, outcome: AccessLock.Unlock.Granted): Response {
+        if (trust.device(device.id) == null) return json(401, JSONObject().put("error", "not_authorized"))
+        log.append(ConnectionLog.Type.UNLOCKED, JSONObject().put("device", ConnectionLog.device(device)))
+        return json(200, JSONObject().put("grant", outcome.grant).put("quickOffer", outcome.quickOffer))
+    }
+
     /** One password try. Wrong tries are logged and shown on the phone; the last one removes the device. */
     private fun unlock(device: PairingRegistry.TrustedDevice, password: String): Response {
         val who = ConnectionLog.device(device)
@@ -2030,10 +2096,7 @@ class RemoteHttpServer(
             lock.unlock(device.id, password).also { if (it == AccessLock.Unlock.Removed) trust.revokeDevice(device.id) }
         }
         return when (outcome) {
-            is AccessLock.Unlock.Granted -> {
-                log.append(ConnectionLog.Type.UNLOCKED, JSONObject().put("device", who))
-                json(200, JSONObject().put("grant", outcome.grant))
-            }
+            is AccessLock.Unlock.Granted -> unlocked(device, outcome)
             AccessLock.Unlock.Unavailable -> json(503, JSONObject().put("error", "password_unavailable"))
             is AccessLock.Unlock.Wrong -> {
                 log.append(ConnectionLog.Type.UNLOCK_FAILED, JSONObject().put("device", who).put("triesLeft", outcome.triesLeft))
@@ -2140,10 +2203,14 @@ class RemoteHttpServer(
         val deviceId: String,
         val deviceName: String,
         @Volatile var wantsH264: Boolean,
-        val remoteLoopback: Boolean,
+        remoteLoopback: Boolean,
         @Volatile private var control: WsConnection?,
-        val lanEntry: LanListener?,
+        lanEntry: LanListener?,
     ) : AutoCloseable {
+        @Volatile var remoteLoopback = remoteLoopback
+            private set
+        @Volatile var lanEntry = lanEntry
+            private set
         /** This controller draws the virtual desktop itself and needs no video while it shows. */
         @Volatile var localHome: Boolean = false
         @Volatile var wantsAudio: Boolean = false
@@ -2161,13 +2228,13 @@ class RemoteHttpServer(
         lateinit var startAudit: Future<*>
         // Same-Wi-Fi sessions connect directly via local ICE host candidates; cross-network EasyTier
         // sessions automatically include public STUN to probe a direct UDP path in the background.
-        val iceServers = rtcTransport.iceServers(crossNetwork = remoteLoopback)
+        val iceServers get() = rtcTransport.iceServers(crossNetwork = remoteLoopback)
         @Volatile var closed = false
             private set
         @Volatile private var trafficStopped = false
         val acceptsTraffic get() = !closed && !trafficStopped
         fun canUseSession() = running && acceptsTraffic &&
-            (lanEntry == null || lan.get() === lanEntry) && lock.isActive(deviceId, unlockGrant)
+            (lanEntry?.let { lan.get() === it } != false) && lock.isActive(deviceId, unlockGrant)
 
         fun stopTraffic() {
             trafficStopped = true
@@ -2197,8 +2264,15 @@ class RemoteHttpServer(
         private val pendingMove = AtomicReference<JSONObject?>(null)
 
         // Called under sessionLock. The caller closes the replaced socket after releasing the lock.
-        fun replaceControl(connection: WsConnection): WsConnection? {
-            connection.enqueueText(authReply())
+        fun moveRoute(viaMesh: Boolean, entry: LanListener?): WsConnection? {
+            val previous = fallbackVideo.getAndSet(null)
+            remoteLoopback = viaMesh
+            lanEntry = entry
+            return previous
+        }
+
+        fun replaceControl(connection: WsConnection, migrated: Boolean): WsConnection? {
+            connection.enqueueText(authReply(migrated))
             val previous = control
             control = connection
             detachedAt = 0
@@ -2206,8 +2280,10 @@ class RemoteHttpServer(
             return previous
         }
 
+        fun sameRoute(viaMesh: Boolean, entry: LanListener?) = remoteLoopback == viaMesh && lanEntry === entry
+
         fun matches(token: String, grant: String, viaMesh: Boolean, lanEntry: LanListener?) =
-            this.token == token && unlockGrant == grant && remoteLoopback == viaMesh && this.lanEntry === lanEntry
+            this.token == token && unlockGrant == grant && sameRoute(viaMesh, lanEntry)
 
         fun noteHttpActivity() {
             if (control == null) lastHttpActivity = SystemClock.elapsedRealtime()
@@ -2226,7 +2302,8 @@ class RemoteHttpServer(
 
         fun ownsControl(connection: WsConnection) = control === connection
 
-        fun authReply(): String = JSONObject().put("type", "auth_ok")
+        fun authReply(migrated: Boolean = false): String = JSONObject().put("type", "auth_ok")
+            .apply { if (migrated) put("mediaRebind", true) }
             .put("session", id)
             .put("engineRecovering", engineRecovering.get())
             .apply { if (engineRecovering.get()) engineRecoveryReason()?.let { put("engineReason", it) } }
@@ -2288,9 +2365,10 @@ class RemoteHttpServer(
         /** Whether this viewer has a picture of the screen; until then it gets the latest frame as one. */
         @Volatile var pictureShown = false
 
-        fun attachVideo(connection: WsConnection): Boolean {
+        fun attachVideo(connection: WsConnection, entry: LanListener?): Boolean {
             val previous = synchronized(sessionLock) {
-                if (!running || !acceptsTraffic) return false
+                // A migration may have finished after the token and session lookup.
+                if (!running || !acceptsTraffic || lanEntry !== entry) return false
                 fallbackVideo.getAndSet(connection)
             }
             previous?.close()

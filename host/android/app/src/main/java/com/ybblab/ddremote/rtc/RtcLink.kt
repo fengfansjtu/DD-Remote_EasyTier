@@ -55,14 +55,18 @@ internal class RtcLink(
     private var remoteSet = false // Guarded by signalingLock.
     private var answerSent = false // Guarded by signalingLock.
 
-    private val peer: PeerConnection = factory.createPeerConnection(
+    private var configuredServers = iceServers
+    private fun configuration(servers: List<String>) =
         PeerConnection.RTCConfiguration(
-            iceServers.map { PeerConnection.IceServer.builder(it).createIceServer() },
+            servers.map { PeerConnection.IceServer.builder(it).createIceServer() },
         ).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.ENABLED
-        },
+        }
+
+    private val peer: PeerConnection = factory.createPeerConnection(
+        configuration(iceServers),
         object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState) {}
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
@@ -160,8 +164,16 @@ internal class RtcLink(
         onReadyChanged(now)
     }
 
-    fun handleOffer(sdp: String) {
+    fun handleOffer(sdp: String, iceServers: List<String>) {
         if (closed.get()) return
+        // A route change should leave a healthy peer alone. Apply new STUN settings at its next ICE restart.
+        if (configuredServers != iceServers) {
+            if (!peer.setConfiguration(configuration(iceServers))) {
+                reportFailure("phone could not update ICE servers")
+                return
+            }
+            configuredServers = iceServers
+        }
         synchronized(signalingLock) {
             remoteSet = false
             answerSent = false
@@ -229,14 +241,14 @@ internal class RtcLink(
     }
 
     /** Sends one video frame. RESYNC means the link is behind: frames were dropped, ask for a key frame. */
-    fun sendVideo(streamId: Int, ptsUs: Long, key: Boolean, data: ByteArray): OutboundQueue.Offer {
+    fun sendVideo(streamId: Int, ptsUs: Long, key: Boolean, data: ByteArray, bitrate: Int): OutboundQueue.Offer {
         synchronized(channelLock) {
             val channel = video?.takeIf { ready && it.state() == DataChannel.State.OPEN }
                 ?: return OutboundQueue.Offer.DROPPED
             val id = frameIds.incrementAndGet()
             if (key) awaitingKey = false
             else if (awaitingKey) return OutboundQueue.Offer.DROPPED
-            if (channel.bufferedAmount() > MAX_BUFFERED_BYTES) {
+            if (channel.bufferedAmount() > videoQueueBytes(bitrate)) {
                 // The link cannot keep up: drop this frame and everything that depends on it.
                 awaitingKey = true
                 return OutboundQueue.Offer.RESYNC
@@ -299,7 +311,8 @@ internal class RtcLink(
         private const val TAG = "RemoteRtc"
         private const val MAX_PENDING_ICE = 256
         private const val MAX_CONTROL_BYTES = 512 * 1024
-        const val MAX_BUFFERED_BYTES = 512 * 1024L
+        const val VIDEO_QUEUE_MS = 150L
+        fun videoQueueBytes(bitrate: Int) = (bitrate * VIDEO_QUEUE_MS / 8_000).coerceIn(32 * 1024L, 256 * 1024L)
         const val MAX_AUDIO_BUFFERED_BYTES = 32 * 1024L
     }
 }

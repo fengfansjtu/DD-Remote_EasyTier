@@ -15,6 +15,10 @@
       pairKeyLabel: '安全校验码', pairKeyHint: '配对前请确认与 Android 设备屏幕显示一致，防止连接被劫持。',
       pairKeyMismatch: 'Android 设备安全校验码不匹配，已阻止配对。请确认连接的是你本人的设备。',
       pinVerifiedNote: '已确认是你的 Android 设备',
+      quickTitle: '本机验证', quickEnable: '开启本机验证', quickSkip: '暂不开启', quickOn: '已开启', quickOff: '已关闭',
+      quickExplain: '下次连接时，用这台控制端的系统身份验证解锁。指纹和面容信息只留在本机。',
+      usePassword: '使用访问密码解锁', systemAction: method => method ? `使用 ${method} 解锁` : '验证并解锁',
+      quickFallback: '验证未完成，请重试或使用访问密码。', quickFailed: '未能更改本机验证设置，请重试。',
       lockTitle: '输入访问密码以继续', lockHelp: '访问密码在 Android 设备上设置，也只能在那里更改。', thisPhoneTitle: '这台 Android 设备',
       lockField: '访问密码', unlock: '解锁', unlocking: '解锁中…',
       showPassword: '显示密码', hidePassword: '隐藏密码',
@@ -113,6 +117,10 @@
       pairKeyLabel: 'Verification code', pairKeyHint: 'Confirm this code matches your Android device before entering the pairing code.',
       pairKeyMismatch: 'Android device verification code mismatch — pairing was blocked.',
       pinVerifiedNote: 'Confirmed as your Android device',
+      quickTitle: 'Device authentication', quickEnable: 'Enable device authentication', quickSkip: 'Not now', quickOn: 'On', quickOff: 'Off',
+      quickExplain: 'Use system authentication on this controller next time. Your biometric data stays on this device.',
+      usePassword: 'Use access password', systemAction: method => method ? `Unlock with ${method}` : 'Verify and unlock',
+      quickFallback: 'Verification incomplete. Try again or use your access password.', quickFailed: 'Could not change device authentication settings. Try again.',
       lockTitle: 'Enter the access password to continue', lockHelp: 'The password is set on the Android device and can only be changed there.', thisPhoneTitle: 'This Android device',
       lockField: 'Access password', unlock: 'Unlock', unlocking: 'Unlocking…',
       showPassword: 'Show password', hidePassword: 'Hide password',
@@ -418,6 +426,7 @@
     if (typeof showLink === 'function') showLink();
     if (typeof renderCustomWallpapers === 'function') renderCustomWallpapers();
     if (homeModuleReady) { renderLocalApps(); paintHomeHead(); }
+    renderQuick();
     if (sync) tellHost({ type: 'language', lang: langPref });
   }
   seg($('lang-list'), langPref);
@@ -429,6 +438,7 @@
   const navbar = $('navbar');
   // A light tap of the hand, as the device's own navigation keys give.
   navbar.addEventListener('pointerdown', e => { if (touchUI && e.target.closest?.('button')) tellHost({ type: 'haptic' }); });
+  let reorderedFrames = 0, frameGaps = 0;
   let rttMs = null, rttJitterMs = null, lastFps = 0, streamKbps = 0, streamCap = 60;
   function reportScreenSize(bar) {
     reportedBarHeight = bar;
@@ -461,7 +471,7 @@
   if (!framed) {
     try { token = localStorage.getItem('dd-remote-token') || ''; } catch (_) {}
   }
-  // What the phone gave for its access password. Kept in memory only, so opening the page again asks again.
+  // The phone's session grant is held only in memory. Every new page must authenticate.
   let unlockGrant = '';
   function saveToken(value) {
     token = value;
@@ -498,7 +508,7 @@
   const decoders = new Map(); // Each path keeps its own references while the direct stream is being tried.
   let decoderConfig = null, h264Config = null, lastPaintedPts = -Infinity;
   let decoderGen = 0, pendingStreamId = 0, pendingChunks = [];
-  let frameRecoverySince = 0, lastKeyRequestAt = -Infinity, retriedDecoder = false, frameRecoveryRetries = 0;
+  let frameRecoverySince = 0, lastKeyRequestAt = -Infinity, decoderRetries = 0, frameRecoveryRetries = 0;
   let rtcVideoCommitted = false, directFrameProbeAt = 0;
 
   let serverPin = '';
@@ -595,6 +605,7 @@
   }
 
   function dropDecoder(transport) {
+    if (transport === 'rtc') resetRtcFrames();
     const source = decoders.get(transport);
     decoders.delete(transport);
     if (source?.decoder && source.decoder.state !== 'closed') source.decoder.close();
@@ -615,7 +626,8 @@
   }
 
   function acceptsVideo(transport) {
-    if (transport === 'ws') return !rtcVideoCommitted;
+    // The phone starts sending backup keyframes before the ICE grace timer expires.
+    if (transport === 'ws') return !rtcVideoCommitted || !!rtc?.disconnectGrace;
     return !!rtc?.ready && (rtcVideoCommitted || (rtc.probeAt && performance.now() - rtc.probeAt < 6000));
   }
 
@@ -625,6 +637,7 @@
       frame.close();
       return;
     }
+    source.hasOutput = true;
     pendingVideoFrame?.frame.close();
     pendingVideoFrame = { source, transport, frame, revision: displayRevision };
     if (!paintScheduled) { paintScheduled = true; requestAnimationFrame(paintVideoFrame); }
@@ -709,7 +722,7 @@
     resetDecoder(false);
     if (!retry) {
       frameRecoverySince = performance.now();
-      retriedDecoder = false;
+      decoderRetries = 0;
     }
     const gen = decoderGen;
     h264Config = { streamId, codec, width, height, displayWidth, displayHeight, provisional };
@@ -952,6 +965,9 @@
   }
 
   function showPair() {
+    lockEpoch++;
+    quickAvailable = quickEnabled = false;
+    unlockGrant = '';
     clearLockCooldown();
     closeTasks();
     tellHost({ type: 'pair' });
@@ -969,8 +985,14 @@
     focusAfterEntrance(pairPanel, 'pair-code');
   }
 
-  // The phone has an access password: nothing is shown or sent until it is given.
+  // Manual locking waits for a user gesture. Only opening a phone starts authentication automatically.
   function showLock(status) {
+    lockEpoch++;
+    quickSetup = false;
+    if (signing) quickPending?.finish(null);
+    signing = systemFailed = false;
+    $('use-password').disabled = false;
+    setLockMode(quickEnabled && (quickAvailable || checkingSystem) && !status?.retryAfterMs ? 'system' : 'password');
     clearLockCooldown();
     closeTasks();
     tellHost({ type: 'pair' });
@@ -998,7 +1020,7 @@
     if (status && status.retryAfterMs > 0) startLockCooldown(status.retryAfterMs, status.triesLeft);
     else $('lock-error').textContent = status ? lockMessage(status) : '';
     state(words.disconnected);
-    focusAfterEntrance(lockPanel, 'lock-password');
+    if (lockMode === 'password') focusAfterEntrance(lockPanel, 'lock-password');
   }
 
   // A field focused while its card is still sliding in gets its cursor drawn where the card started (WebKit), so
@@ -1032,6 +1054,148 @@
     return '';
   }
 
+  let quickBridge = false, quickAvailable = false, quickEnabled = false, quickSetup = false;
+  let signing = false;
+  let lockMode = 'password', checkingSystem = false, systemFailed = false, systemMethod = '';
+  let quickId = 0, quickPending, lockEpoch = 0, availability;
+  function nativeQuick(op, challenge) {
+    if (!quickBridge || quickPending) return Promise.resolve(null);
+    const id = ++quickId;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => quickPending?.finish(null), op === 'available' ? 3500 : 91000);
+      quickPending = { id, finish(result) {
+        clearTimeout(timer);
+        quickPending = null;
+        resolve(result);
+      } };
+      tellHost({ type: 'quick_unlock', op, id, challenge });
+    });
+  }
+
+  function renderQuick() {
+    const method = hostDevice?.platform === 'windows' ? 'Windows Hello'
+      : systemMethod === 'faceID' ? 'Face ID' : systemMethod === 'touchID' ? 'Touch ID' : '';
+    const busy = checkingSystem || signing;
+    $('system-status').textContent = busy ? words.unlocking : systemFailed ? words.quickFallback : words.lockedTitle;
+    $('quick-sign').textContent = $('use-system').textContent = words.systemAction(method);
+    $('quick-sign').disabled = busy;
+    $('use-system').hidden = !(quickAvailable && quickEnabled);
+    $('quick-setting').hidden = !(phoneHasPassword && quickBridge && (quickAvailable || quickEnabled));
+    $('quick-setting').setAttribute('aria-checked', String(quickEnabled));
+    $('quick-state').textContent = quickEnabled ? words.quickOn : words.quickOff;
+  }
+
+  function setLockMode(mode) {
+    lockMode = mode;
+    $('system-lock').hidden = mode !== 'system';
+    $('lock-title').hidden = $('lock-form').hidden = $('lock-help').hidden = mode !== 'password';
+    $('quick-offer').hidden = mode !== 'offer';
+    renderQuick();
+  }
+
+  $('use-password').addEventListener('click', () => {
+    if (lockMode !== 'system' || $('unlock').disabled) return;
+    // Discard outstanding challenges and prompts before allowing password entry.
+    if (signing) {
+      lockEpoch++;
+      quickPending?.finish(null);
+      signing = false;
+    }
+    setLockMode('password');
+    $('lock-password').focus();
+  });
+  $('use-system').addEventListener('click', () => {
+    if ($('unlock').disabled || !quickEnabled || !quickAvailable) return;
+    $('lock-password').value = '';
+    setLockMode('system');
+    quickSign();
+  });
+
+  async function quickPost(action, data = {}) {
+    const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+    if (unlockGrant) headers['X-DD-Unlock'] = unlockGrant;
+    const request = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 12000);
+    try {
+      const response = await fetch('/api/quick/' + action, {
+        method: 'POST', headers, body: JSON.stringify(data), cache: 'no-store', signal: request.signal
+      });
+      if (!response.ok) throw Error('quick unlock');
+      return await response.json();
+    } finally { clearTimeout(deadline); }
+  }
+
+  async function quickSign() {
+    const epoch = lockEpoch;
+    if (lockMode !== 'system' || lockPanel.hidden || $('unlock').disabled || signing || quickPending) return;
+    if (!quickEnabled || !quickAvailable) return;
+    signing = true;
+    renderQuick();
+    $('lock-error').textContent = '';
+    try {
+      const { challenge } = await quickPost('challenge');
+      if (epoch !== lockEpoch) return;
+      if (!challenge) throw Error();
+      const signed = await nativeQuick('sign', challenge);
+      if (epoch !== lockEpoch) return;
+      if (!signed?.signature) throw Error();
+      $('use-password').disabled = $('unlock').disabled = true;
+      const { grant } = await quickPost('unlock', { challenge, signature: signed.signature });
+      if (epoch !== lockEpoch) return;
+      if (!grant) throw Error();
+      $('lock-password').value = '';
+      unlockGrant = grant;
+      start();
+    } catch (_) {
+      if (epoch === lockEpoch) systemFailed = true;
+    } finally {
+      if (epoch === lockEpoch) {
+        signing = false;
+        $('use-password').disabled = $('unlock').disabled = false;
+        renderQuick();
+      }
+    }
+  }
+
+  $('quick-sign').addEventListener('click', quickSign);
+  $('quick-skip').addEventListener('click', () => { if (unlockGrant) start(); });
+  $('quick-enable').addEventListener('click', async () => {
+    const epoch = lockEpoch;
+    if (!unlockGrant || quickPending) return;
+    $('quick-enable').disabled = $('quick-skip').disabled = true;
+    try {
+      const key = await nativeQuick('enable');
+      if (epoch !== lockEpoch) return;
+      if (!key?.publicKey || !key.algorithm) throw Error();
+      const result = await quickPost('enable', { publicKey: key.publicKey, algorithm: key.algorithm });
+      if (epoch !== lockEpoch) return;
+      if (!result.ok) throw Error();
+      quickEnabled = true;
+      renderQuick();
+      start();
+    } catch (_) {
+      if (epoch === lockEpoch) { start(); showNote(words.quickFailed); }
+    } finally {
+      $('quick-enable').disabled = $('quick-skip').disabled = false;
+    }
+  });
+  $('quick-setting').addEventListener('click', async () => {
+    toggleSettings(false);
+    if (!quickEnabled) {
+      showLock();
+      quickSetup = true;
+      return;
+    }
+    $('quick-setting').disabled = true;
+    try {
+      if (!(await quickPost('disable')).ok) throw Error();
+      quickEnabled = false;
+      renderQuick();
+      await nativeQuick('delete');
+    } catch (_) { showNote(words.quickFailed); }
+    finally { $('quick-setting').disabled = false; }
+  });
+
   // Asks the phone whether it wants a password before connecting.
   async function openPhone() {
     let lock = null;
@@ -1042,14 +1206,33 @@
     } catch (_) {}
     phoneHasPassword = !!lock?.required;
     if (typeof updateLockButton === 'function') updateLockButton();
-    if (lock && lock.required && !unlockGrant) showLock(lock);
-    else start();
+    if (!lock?.required || unlockGrant) { start(); return; }
+    quickEnabled = lock.quickEnabled === true;
+    checkingSystem = quickBridge && lock.quickSupported === true;
+    quickAvailable = false;
+    showLock(lock);
+    if (!checkingSystem) return;
+    const epoch = lockEpoch;
+    availability = nativeQuick('available');
+    const result = await availability;
+    if (epoch !== lockEpoch || lockPanel.hidden) return;
+    checkingSystem = false;
+    quickAvailable = !!result;
+    systemMethod = result?.method || '';
+    renderQuick();
+    if (lockMode !== 'system') return;
+    if (quickAvailable) quickSign();
+    else {
+      setLockMode('password');
+      $('lock-password').focus();
+    }
   }
 
   async function unlock() {
     const password = $('lock-password').value;
     const btn = $('unlock');
-    if (!password || btn.disabled) return;
+    if (lockMode !== 'password' || !password || btn.disabled || unlockGrant) return;
+    const epoch = lockEpoch;
     btn.disabled = true;
     btn.textContent = words.unlocking;
     $('lock-error').textContent = '';
@@ -1067,11 +1250,15 @@
       if (response.status === 502) response = await send();
       let body = {};
       try { body = await response.json(); } catch (_) {}
+      if (epoch !== lockEpoch) return;
       $('lock-password').value = '';
       if (response.ok) {
         clearLockCooldown();
         unlockGrant = body.grant || '';
-        start();
+        if (availability) await availability;
+        if (epoch !== lockEpoch) return;
+        if (unlockGrant && quickAvailable && !quickEnabled && (quickSetup || body.quickOffer)) setLockMode('offer');
+        else start();
       } else if (response.status === 401) {
         saveToken('');
         showPair();
@@ -1367,22 +1554,63 @@
     const streamId = view.getUint32(10), pts = Number(view.getBigInt64(14));
     if (!count || count > 64 || index >= count || id <= lastFrameId) return;
     if (streamId < Math.max(h264Config?.streamId || 0, pendingStreamId)) return;
+    if (!acceptsVideo('rtc')) return;
     let f = frames.get(id);
-    if (!f) { f = { parts: new Array(count), got: 0 }; frames.set(id, f); }
-    if (f.parts.length !== count) return;
-    if (!f.parts[index]) { f.parts[index] = new Uint8Array(buffer, 22); f.got++; }
-    if (f.got < count) {
-      for (const k of frames.keys()) if (k < id - 8) frames.delete(k);
-      return;
+    if (!f) {
+      f = { parts: new Array(count), got: 0, streamId, pts, key };
+      frames.set(id, f);
     }
-    for (const k of frames.keys()) if (k <= id) frames.delete(k);
-    const gap = lastFrameId >= 0 && id !== lastFrameId + 1;
-    lastFrameId = id;
-    if (gap && !key) { requestKeyFrame('rtc', rtcVideoCommitted); return; }
-    const data = new Uint8Array(f.parts.reduce((size, part) => size + part.length, 0));
-    let at = 0;
-    for (const part of f.parts) { data.set(part, at); at += part.length; }
-    handleVideoPacket(streamId, key, pts, data, 'rtc');
+    if (f.parts.length !== count || f.streamId !== streamId || f.pts !== pts || f.key !== key || f.parts[index]) return;
+    f.parts[index] = new Uint8Array(buffer, 22);
+    f.got++;
+    // Bound incomplete frames even when every frame loses a fragment.
+    for (const k of frames.keys()) if (k < id - 8) frames.delete(k);
+    if (f.got !== count) return;
+    f.completeAt = performance.now();
+    drainRtcFrames();
+  }
+
+  let reorderTimer = 0;
+  function resetRtcFrames() {
+    clearTimeout(reorderTimer);
+    reorderTimer = 0;
+    frames.clear();
+    lastFrameId = -1;
+  }
+
+  function drainRtcFrames() {
+    clearTimeout(reorderTimer);
+    reorderTimer = 0;
+    while (frames.size) {
+      const complete = [...frames.keys()].filter(id => frames.get(id).completeAt !== undefined);
+      if (!complete.length) return;
+      // A keyframe can start a new dependency chain immediately.
+      const keys = complete.filter(id => frames.get(id).key);
+      const id = keys.length ? Math.max(...keys) : Math.min(...complete);
+      const f = frames.get(id);
+      if (!f.key && lastFrameId >= 0 && id !== lastFrameId + 1) {
+        // Only out-of-order frames wait. Later arrivals cannot extend this deadline.
+        const first = Math.min(...complete.map(k => frames.get(k).completeAt));
+        const remaining = first + Math.min(50, 18 + (rttJitterMs || 0)) - performance.now();
+        if (remaining > 0 && complete.length < 8) {
+          f.held = true;
+          reorderTimer = setTimeout(drainRtcFrames, Math.ceil(remaining));
+          return;
+        }
+        frameGaps++;
+        lastFrameId = Math.max(...complete);
+        for (const k of frames.keys()) if (k <= lastFrameId) frames.delete(k);
+        requestKeyFrame('rtc', rtcVideoCommitted);
+        return;
+      }
+      if (f.held) reorderedFrames++;
+      for (const k of frames.keys()) if (k <= id) frames.delete(k);
+      lastFrameId = id;
+      const data = new Uint8Array(f.parts.reduce((size, part) => size + part.length, 0));
+      let at = 0;
+      for (const part of f.parts) { data.set(part, at); at += part.length; }
+      handleVideoPacket(f.streamId, f.key, f.pts, data, 'rtc');
+    }
   }
 
   function closeRtc() {
@@ -1398,8 +1626,6 @@
     clearTimeout(attempt?.restartTimer);
     clearTimeout(attempt?.pathTimer);
     attempt?.pc?.close();
-    frames.clear();
-    lastFrameId = -1;
     dropDecoder('rtc');
   }
 
@@ -1954,9 +2180,16 @@
     if (lastFps && now - lastPaintAt > 2000) { lastFps = 0; showStats(); }
     if (!engineRecovering && preferH264 && frameRecoverySince && expectingVideo) {
       const waiting = now - frameRecoverySince;
-      if (waiting > 4500 && !retriedDecoder && h264Config && decoders.size) {
-        // The browser accepted compressed frames but never output a picture.
-        retriedDecoder = true;
+      const transport = rtcVideoCommitted ? 'rtc' : 'ws';
+      const decoder = decoders.get(transport);
+      if (waiting > 2000 && decoderRetries === 0 && h264Config && decoder && !decoder.hasOutput) {
+        // A resize can leave a configured decoder accepting chunks without output.
+        // Recreate it on a fresh keyframe before switching codec implementations.
+        decoderRetries++;
+        dropDecoder(transport);
+        requestKeyFrame(transport);
+      } else if (waiting > 4500 && decoderRetries < 2 && h264Config && decoders.size) {
+        decoderRetries = 2;
         initH264Decoder(h264Config, true);
       } else if (waiting > 8000 && rtcVideoCommitted && frameRecoveryRetries < 2) {
         frameRecoveryRetries++;
@@ -2150,6 +2383,7 @@
         if (resumed) {
           if (rtc && !rtc.ready && !rtc.remoteSet && !rtc.restarting) closeRtc();
           if (rtc) rtc.socket = socket;
+          if (msg.mediaRebind) closeVideoSocket();
         } else if (resumeSession) {
           closeRtc();
           closeVideoSocket();
@@ -2158,6 +2392,10 @@
         }
         sessionId = msg.session;
         iceServers = (msg.iceServers || []).map(urls => ({ urls }));
+        if (resumed && msg.mediaRebind && rtc?.pc) {
+          try { rtc.pc.setConfiguration?.({ iceServers }); }
+          catch (_) { rtc.restartAfterReconnect = true; }
+        }
         wsAuthed = wsOpenedOnce = true;
         wsConsecutiveFails = 0;
         engineRecovering = false;
@@ -2925,8 +3163,8 @@
     const spikes = samples.filter(rtt => rtt >= Math.max(125, floor + 80, floor * 1.5)).length;
     const previous = attempt.videoLimit;
     let next = previous;
-    if (spikes >= 2) next = 'limited';
-    else if (previous && samples.length === 6 && spikes === 0) next = previous === 'limited' ? 'recovering' : undefined;
+    if (spikes >= 2) next = Math.min(3, (previous || 0) + 1);
+    else if (previous && samples.length === 6 && spikes === 0) next = previous - 1;
     if (next === previous) return;
     attempt.videoLimit = next;
     attempt.videoRttFloor = next ? floor : undefined;
@@ -2942,8 +3180,9 @@
     const limitDirect = preferH264 ? rtc?.videoLimit : undefined;
     let maxFps = 60, maxKbps = 0;
     if (relay) { maxFps = 15; maxKbps = 1000; }
-    else if (limitDirect === 'limited') { maxFps = 15; maxKbps = 800; }
-    else if (limitDirect === 'recovering') { maxFps = 30; maxKbps = 1600; }
+    else if (limitDirect === 1) { maxFps = 45; maxKbps = 3500; }
+    else if (limitDirect === 2) { maxFps = 30; maxKbps = 1800; }
+    else if (limitDirect === 3) { maxFps = 15; maxKbps = 800; }
     const text = JSON.stringify({
       // Adjust the direct stream in place. Changing the preset scale would restart the encoder.
       type: 'quality', preset: qualityPreset,
@@ -3665,7 +3904,12 @@
     if (e.data.type === 'native_input') { if (nativeKeyboard && !screenLocked) onNativeInput(e.data); return; }
     if (e.data.type === 'phone_pin') { setServerPin(e.data.pin || ''); return; }
     if (e.data.type === 'language') { applyLang(e.data.lang || '', false); return; }
+    if (e.data.type === 'quick_result') {
+      if (quickPending && e.data.id === quickPending.id) quickPending.finish(e.data.ok === true ? e.data : null);
+      return;
+    }
     if (e.data.type === 'version') {
+      quickBridge = framed && e.data.quickBridge === true;
       appVersion = String(e.data.version || '');
       if (openUpdatesBtn) openUpdatesBtn.hidden = e.data.appUpdates !== true;
       updateMenuSummaries();
@@ -4087,7 +4331,7 @@
       videoExpectedSince = performance.now();
       if (preferH264) {
         frameRecoverySince = performance.now();
-        retriedDecoder = false;
+        decoderRetries = 0;
         probeDirectVideo(frameRecoverySince);
         requestKeyFrame();
       }

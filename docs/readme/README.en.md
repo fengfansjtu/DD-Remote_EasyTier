@@ -76,13 +76,25 @@ The Host runs the engine as Android’s shell user to create a virtual display, 
 
 See [SECURITY.md](../../SECURITY.md) for vulnerability reporting.
 
+## Download and install
+
+| Device | Package | Installation |
+|---|---|---|
+| Host phone · Android 13+ | Host Android APK | Grant access and choose the apps you want to use remotely |
+| Android 8+ controller | Controller Android APK | Install the controller APK |
+| iPhone or iPad · iOS or iPadOS 16+ | Controller iOS IPA | [Sign, install and renew](../en/ios-install.md) |
+| Windows x64 | Controller EXE | Run the per-user installer |
+| Mac | Controller Universal DMG | Drag the app to Applications |
+| Linux | Controller x86_64 or aarch64 archive | Extract and run `./install.sh` |
+
+Self-signed Windows and macOS packages may trigger system warnings. The Mac app is not notarized by Apple. Update both apps using packages signed by the same signer as your previous installation. See the [changelog](../en/CHANGELOG.md).
+
 ## Getting started
 
-1. Download release packages from [Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases):
-   - **Android Host**: `DD-Remote-Host-*-android.apk` (Android 13+, 64-bit `arm64-v8a` / `x86_64`, package `com.ybblab.ddremote.easytier`)
-   - **Android Controller**: `DD-Remote-Controller-*-android.apk` (Android 8.0+, package `com.ybblab.ddremote.controller.easytier`)
-   - **Desktop Controller**: Windows (`.exe`), macOS (`.dmg`), or Linux (`.tar.gz`)
+1. Download release packages from [Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) (`com.ybblab.ddremote.easytier` for Android Host, `com.ybblab.ddremote.controller.easytier` for Android Controller, plus Windows/macOS/Linux desktop packages).
 2. Grant wireless debugging / Shizuku permissions on the Host, set matching EasyTier `Network Name` & `Network Secret` on both sides, and pair. On iOS, [self-signing is required](../en/ios-install.md).
+3. After the first password unlock, enable Device authentication to use Face ID, Touch ID, Windows Hello or Android system authentication automatically. Choose **Use access password** to switch back. Linux uses the access password.
+4. Manage each pairing in **Settings → Device authentication**. Biometric data stays on the controller. Changing the password or revoking the pairing invalidates the authorization.
 
 ## Building from source
 

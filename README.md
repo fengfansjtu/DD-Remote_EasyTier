@@ -76,13 +76,25 @@
 
 漏洞请参考 [SECURITY.md](SECURITY.md)。
 
+## 下载与安装
+
+| 设备 | 选择安装包 | 安装方式 |
+|---|---|---|
+| 被控手机 · Android 13+ | `DD-Remote-Host-*-android.apk` | 包名 `com.ybblab.ddremote.easytier`（与原版共存），安装后按引导授权并勾选允许远程的应用 |
+| 控制端 · Android 8+ | `DD-Remote-Controller-*-android.apk` | 包名 `com.ybblab.ddremote.controller.easytier`（与原版共存） |
+| iPhone、iPad · iOS / iPadOS 16+ | Controller iOS IPA | [自行签名安装与续签](docs/zh-CN/ios-install.md) |
+| Windows x64 | `DD-Remote-Controller-*-windows-x64.exe` | 双击安装，默认只安装到当前用户 |
+| Mac | `DD-Remote-Controller-*-macos-universal.dmg` | 打开后将应用拖入「应用程序」 |
+| Linux | `DD-Remote-Controller-*-linux-*.tar.gz` | 解压后运行 `./install.sh` |
+
+Windows 和 macOS 自签安装包可能触发系统警告，macOS 版本未经 Apple 公证。升级时请同时更新两端，并使用相同签名的安装包覆盖安装。查看[更新日志](docs/zh-CN/CHANGELOG.md)。
+
 ## 开始使用
 
-1. 从本仓库 [Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) 下载对应安装包：
-   - **Android 被控端（Host）**：`DD-Remote-Host-*-android.apk`（Android 13+，64 位 `arm64-v8a` / `x86_64`，包名 `com.ybblab.ddremote.easytier`）
-   - **Android 控制端（Controller）**：`DD-Remote-Controller-*-android.apk`（Android 8.0+，包名 `com.ybblab.ddremote.controller.easytier`）
-   - **桌面端控制端**：按需选择 Windows（`.exe`）、macOS（`.dmg`）或 Linux（`.tar.gz`）
+1. 从本仓库 [Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) 下载对应安装包。
 2. 被控端完成无线调试 / Shizuku 授权后，在两端配置相同的 EasyTier `Network Name` 和 `Network Secret` 并开始配对（iOS 自签见[说明](docs/zh-CN/ios-install.md)）。
+3. 首次输入访问密码后，可开启「本机验证」。下次连接优先使用 Face ID、触控 ID、Windows Hello 或 Android 系统验证。取消后可点「使用访问密码解锁」。Linux 使用访问密码。
+4. 在「设置 → 本机验证」中单独管理每次配对。指纹和面容信息留在控制端。修改访问密码或撤销配对会使原授权失效。
 
 ## 源码构建
 

@@ -1232,6 +1232,7 @@
       dialGeneration++;
       dialRequest?.abort();
       dialRequest = null;
+      resetQuick();
       frame.src = 'about:blank';
       pendingTunnel = null;
       tellHost({ type: 'tunnel', port: 0 });
@@ -1277,6 +1278,7 @@
     const request = dialRequest = new AbortController();
     pendingTunnel = null;
     if (attempt === 1) remember('last-phone', p.ip);
+    resetQuick();
     current = p; routeEndpoint = p.ip; dialTry = attempt; helloed = false;
     routeNeedsRetry = false;
     clearTimeout(routeTimer);
@@ -1397,13 +1399,52 @@
     }
   }
 
+  // Never accept a key alias or native request ID from a phone. A new frame or
+  // pairing invalidates outstanding callbacks, including late system prompts.
+  let pairing = Promise.resolve(null), pendingQuick = null;
+  function resetQuick() {
+    clearTimeout(pendingQuick?.timer);
+    pendingQuick = null;
+  }
+  window.ddQuickResult = result => {
+    const req = pendingQuick;
+    if (!req || result?.id !== req.id) return;
+    resetQuick();
+    if (req.phone !== current || req.origin !== currentOrigin || !helloed) return;
+    const { ok, publicKey, algorithm, signature, method } = result;
+    postToFrame({ type: 'quick_result', id: req.clientId, ok: ok === true, publicKey, algorithm, signature, method });
+  };
+  async function quickRequest({ id, op, challenge }) {
+    if (!helloed || !Number.isSafeInteger(id) || !['available', 'enable', 'delete', 'sign'].includes(op)) return;
+    if (pendingQuick || (op === 'sign' && !/^[A-Za-z0-9+/]{43}=$/.test(challenge))) {
+      postToFrame({ type: 'quick_result', id, ok: false });
+      return;
+    }
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    const nativeId = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    const fail = () => window.ddQuickResult({ id: nativeId, ok: false });
+    const req = pendingQuick = { id: nativeId, phone: current, origin: currentOrigin, clientId: id,
+      timer: setTimeout(fail, op === 'available' ? 3000 : 90000) };
+    try {
+      const { quickScope: scope } = await pairing;
+      if (pendingQuick !== req || current !== req.phone || currentOrigin !== req.origin) return;
+      if (/^[a-f0-9]{64}$/.test(scope) && tellHost({ type: 'quick_unlock', id: nativeId, op, scope,
+        ...(op === 'sign' ? { challenge } : {}) })) return;
+    } catch (_) {}
+    fail();
+  }
+
   // What the Android device's page asks of the window around it. Strict origin match against the active tunnel.
   window.addEventListener('message', e => {
     if (!current || e.source !== frame.contentWindow || !e.data || !e.data.dd || typeof e.data.dd !== 'object') return;
     if (!currentOrigin || e.origin !== currentOrigin) return;
     const m = e.data.dd;
     switch (m.type) {
+      case 'quick_unlock':
+        if (objectHost || textHost) quickRequest(m);
+        break;
       case 'hello':
+        resetQuick();
         startLanDiscovery();
         helloed = true; clearTimeout(dialTimer); dial(null);
         if (safeArea) postToFrame({ type: 'safe_area', ...safeArea });
@@ -1415,7 +1456,7 @@
           const targetOrigin = currentOrigin;
           const ip = current?.ip || '';
           target.postMessage({ type: 'language', lang: langPref }, targetOrigin);
-          target.postMessage({ type: 'version', version: appVersion, appUpdates: true }, targetOrigin);
+          target.postMessage({ type: 'version', version: appVersion, appUpdates: true, quickBridge: !!(objectHost || textHost) }, targetOrigin);
           if (ip) {
             api(`/api/pin?ip=${encodeURIComponent(ip)}`)
               .then(res => {
@@ -1426,15 +1467,16 @@
               })
               .catch(() => {});
           }
-          const tokenPromise = ip
-            ? api(`/api/token?ip=${encodeURIComponent(ip)}`).then(res => res?.token || '').catch(() => '')
-            : Promise.resolve('');
+          const initialPairing = pairing = ip
+            ? api(`/api/token?ip=${encodeURIComponent(ip)}`).catch(() => null)
+            : Promise.resolve(null);
           Promise.all([
             loadLocalDevice(),
-            tokenPromise
-          ]).then(([device, tok]) => {
+            initialPairing
+          ]).then(([device, saved]) => {
+            if (initialPairing !== pairing || ip !== current?.ip || targetOrigin !== currentOrigin) return;
             if (device) target.postMessage({ type: 'device', device }, targetOrigin);
-            target.postMessage({ type: 'token', token: tok || '' }, targetOrigin);
+            target.postMessage({ type: 'token', token: saved?.token || '' }, targetOrigin);
             if (ip === current?.ip && targetOrigin === currentOrigin) recoverRoute();
           });
         }
@@ -1442,7 +1484,11 @@
         break;
       case 'token': {
         if (!current?.ip) break;
-        api('/api/token', { ip: current.ip, token: m.token ? String(m.token) : '' }).catch(() => {});
+        resetQuick();
+        const ip = current.ip, token = m.token ? String(m.token) : '';
+        pairing = api('/api/token', { ip, token })
+          .then(() => token ? api('/api/token?ip=' + encodeURIComponent(ip)) : null)
+          .then(saved => saved?.token === token ? saved : null).catch(() => null);
         break;
       }
       case 'open': {
@@ -2166,7 +2212,7 @@
     state = m.state;
     if (m.version && m.version !== appVersion) {
       appVersion = m.version;
-      postToFrame({ type: 'version', version: appVersion, appUpdates: true });
+      postToFrame({ type: 'version', version: appVersion, appUpdates: true, quickBridge: !!(objectHost || textHost) });
     }
     updatePhones(m.phones);
     if (completedLogin) showAddDevice(false, true);

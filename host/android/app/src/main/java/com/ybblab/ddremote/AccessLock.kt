@@ -16,13 +16,13 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 /**
- * Paired controllers must prove knowledge of the access password before gaining access. The stored verifier
+ * Paired controllers use the access password or a signing key registered with a fresh password grant. The stored verifier
  * combines a salted PBKDF2 hash with [seal], a key held in Android Keystore. Failed attempts are serialized,
  * persisted per controller and throttled from the first failure. At [MAX_FAILURES] the caller revokes the pairing.
  *
- * A right password gives a grant: a random value the controller page keeps in memory only, so opening the page again
+ * Successful authentication gives a grant: a random value the controller page keeps in memory only, so opening the page again
  * asks again. A grant ends when idle for [GRANT_IDLE_MS], when the password changes, when its device is removed,
- * or when the phone owner disconnects that device. A controller can only request [status] and [unlock].
+ * or when the phone owner disconnects that device.
  */
 class AccessLock(
     private val read: () -> String,
@@ -36,7 +36,7 @@ class AccessLock(
     data class Status(val numeric: Boolean, val triesLeft: Int, val retryAfterMs: Long)
 
     sealed interface Unlock {
-        data class Granted(val grant: String) : Unlock
+        data class Granted(val grant: String, val quickOffer: Boolean = false) : Unlock
         data object Unavailable : Unlock
         data class Wrong(val triesLeft: Int, val retryAfterMs: Long) : Unlock
         data class Wait(val triesLeft: Int, val retryAfterMs: Long) : Unlock
@@ -44,7 +44,9 @@ class AccessLock(
         data object Removed : Unlock
     }
 
-    private class Grant(val deviceId: String, @Volatile var lastUsedMs: Long)
+    private class Grant(val deviceId: String, @Volatile var lastUsedMs: Long, var passwordAtMs: Long?)
+    private class Challenge(val value: String, val issuedAtMs: Long)
+    private val challenges = mutableMapOf<String, Challenge>()
     private class Failures(val count: Int, val untilMs: Long)
 
     private var state: JSONObject = runCatching { JSONObject(read()) }.getOrDefault(JSONObject())
@@ -67,15 +69,18 @@ class AccessLock(
         val next = verifier(password, JSONObject())
         synchronized(this) {
             check(!initialOnly || !state.has(MAC)) { "access password is already set" }
+            state.optJSONObject(OFFERED)?.let { next.put(OFFERED, it) }
             passwordGeneration++
             save(next)
             grants.clear()
+            challenges.clear()
         }
         listeners.forEach { it() }
     }
 
     private fun verifier(password: String, next: JSONObject): JSONObject {
-        val salt = ByteArray(16).also(random::nextBytes)
+        // Preserve the key binding on an iteration upgrade. An actual password change uses a fresh salt.
+        val salt = if (next.has(SALT)) decode(next.getString(SALT)) else ByteArray(16).also(random::nextBytes)
         return next.put(SALT, encode(salt))
             .put(ITER, iterations)
             .put(MAC, encode(sealed(password, salt, iterations)))
@@ -105,21 +110,16 @@ class AccessLock(
                 return Unlock.Wrong(MAX_FAILURES - currentFailures.count, waitMs(currentFailures))
             }
             if (ok) {
-                if (state.getInt(ITER) < iterations) {
-                    val next = verifier(password, JSONObject(state.toString()))
+                val offer = state.optJSONObject(OFFERED)?.has(deviceId) != true
+                val upgrade = state.getInt(ITER) < iterations
+                if (offer || upgrade || before.count > 0) {
+                    val next = JSONObject(state.toString())
+                    if (upgrade) verifier(password, next)
+                    if (offer) next.put(OFFERED, (next.optJSONObject(OFFERED) ?: JSONObject()).put(deviceId, true))
                     next.optJSONObject(FAILS)?.remove(deviceId)
                     save(next)
-                } else setFailures(deviceId, null)
-                val now = elapsed()
-                // Sweep expired grants and cap active grants per device so memory stays bounded.
-                grants.entries.removeIf { now - it.value.lastUsedMs > GRANT_IDLE_MS }
-                val forDevice = grants.entries.filter { it.value.deviceId == deviceId }.sortedBy { it.value.lastUsedMs }
-                if (forDevice.size >= MAX_GRANTS_PER_DEVICE) {
-                    forDevice.take(forDevice.size - MAX_GRANTS_PER_DEVICE + 1).forEach { grants.remove(it.key) }
                 }
-                val grant = encode(ByteArray(32).also(random::nextBytes))
-                grants[hash(grant)] = Grant(deviceId, now)
-                return Unlock.Granted(grant)
+                return issueGrant(deviceId, password = true).copy(quickOffer = offer)
             }
             val count = before.count + 1
             if (count >= MAX_FAILURES) {
@@ -131,6 +131,80 @@ class AccessLock(
             setFailures(deviceId, after)
             return Unlock.Wrong(MAX_FAILURES - count, waitMs(after))
         }
+    }
+
+    // Caller holds this lock. Password and quick unlock share the same grant limits and lifetime.
+    private fun issueGrant(deviceId: String, password: Boolean): Unlock.Granted {
+        challenges.remove(deviceId)
+        val now = elapsed()
+        // Sweep expired grants and cap active grants per device so memory stays bounded.
+        grants.entries.removeIf { now - it.value.lastUsedMs > GRANT_IDLE_MS }
+        val forDevice = grants.entries.filter { it.value.deviceId == deviceId }.sortedBy { it.value.lastUsedMs }
+        if (forDevice.size >= MAX_GRANTS_PER_DEVICE) {
+            forDevice.take(forDevice.size - MAX_GRANTS_PER_DEVICE + 1).forEach { grants.remove(it.key) }
+        }
+        val grant = encode(ByteArray(32).also(random::nextBytes))
+        grants[hash(grant)] = Grant(deviceId, now, if (password) now else null)
+        return Unlock.Granted(grant)
+    }
+
+    @Synchronized
+    fun quickEnabled(deviceId: String): Boolean = state.optJSONObject(QUICK)?.has(deviceId) == true
+
+    // Bind each persisted key to this Android Keystore, pairing and password generation.
+    private fun keySeal(deviceId: String, algorithm: String, publicKey: String): ByteArray =
+        seal("DD-Remote quick key v1:$deviceId:${state.getString(SALT)}:$algorithm:$publicKey".toByteArray())
+
+    @Synchronized
+    fun enableQuick(deviceId: String, grant: String?, algorithm: String, publicKey: String): Boolean {
+        if (!isActive(deviceId, grant)) return false
+        val passwordAt = grants[hash(requireNotNull(grant))]?.passwordAtMs ?: return false
+        if (elapsed() - passwordAt !in 0L until ENROLL_MS || QuickUnlockKey.parse(algorithm, publicKey) == null) return false
+        val record = JSONObject().put("algorithm", algorithm).put("publicKey", publicKey)
+            .put("seal", encode(keySeal(deviceId, algorithm, publicKey)))
+        val next = JSONObject(state.toString())
+        val keys = next.optJSONObject(QUICK) ?: JSONObject()
+        save(next.put(QUICK, keys.put(deviceId, record)))
+        invalidateEnrollment(deviceId)
+        return true
+    }
+
+    private fun invalidateEnrollment(deviceId: String) {
+        challenges.remove(deviceId)
+        grants.values.forEach { if (it.deviceId == deviceId) it.passwordAtMs = null }
+    }
+
+    @Synchronized
+    fun disableQuick(deviceId: String, grant: String?): Boolean {
+        if (!isActive(deviceId, grant)) return false
+        if (quickEnabled(deviceId)) save(JSONObject(state.toString()).apply { getJSONObject(QUICK).remove(deviceId) })
+        invalidateEnrollment(deviceId)
+        return true
+    }
+
+    @Synchronized
+    fun quickChallenge(deviceId: String): String? {
+        if (!_isSet.value || !quickEnabled(deviceId) || failures(deviceId).count >= MAX_FAILURES) return null
+        val value = Base64.getEncoder().encodeToString(ByteArray(32).also(random::nextBytes))
+        challenges[deviceId] = Challenge(value, elapsed())
+        return value
+    }
+
+    // Consume before verifying, including on bad signatures. A stale reply cannot cancel a newer prompt.
+    @Synchronized
+    fun quickUnlock(deviceId: String, challenge: String, signature: String): Unlock.Granted? {
+        val pending = challenges[deviceId] ?: return null
+        if (pending.value != challenge) return null
+        challenges.remove(deviceId)
+        if (elapsed() - pending.issuedAtMs !in 0L until CHALLENGE_MS || failures(deviceId).count >= MAX_FAILURES) return null
+        val record = state.optJSONObject(QUICK)?.optJSONObject(deviceId) ?: return null
+        val algorithm = record.optString("algorithm")
+        val publicKey = record.optString("publicKey")
+        val expected = runCatching { decode(record.getString("seal")) }.getOrNull() ?: return null
+        if (!MessageDigest.isEqual(expected, keySeal(deviceId, algorithm, publicKey))) return null
+        if (QuickUnlockKey.parse(algorithm, publicKey)?.verifies(challenge, signature) != true) return null
+        // A signature never resets the rate limit on password guesses.
+        return issueGrant(deviceId, password = false)
     }
 
     /** Checks whether [grant] is active for [deviceId] and refreshes its idle timer. */
@@ -161,18 +235,29 @@ class AccessLock(
     fun forget(deviceId: String?) {
         if (deviceId == null) {
             grants.clear()
-            if (state.has(FAILS)) save(JSONObject(state.toString()).apply { remove(FAILS) })
-        } else forgetLocked(deviceId)
-    }
-
-    private fun forgetLocked(deviceId: String) {
-        endGrants(deviceId)
-        setFailures(deviceId, null)
+            challenges.clear()
+            if (state.has(FAILS) || state.has(QUICK) || state.has(OFFERED)) save(JSONObject(state.toString()).apply {
+                remove(FAILS)
+                remove(QUICK)
+                remove(OFFERED)
+            })
+        } else {
+            endGrants(deviceId)
+            if (quickEnabled(deviceId) || state.optJSONObject(OFFERED)?.has(deviceId) == true ||
+                state.optJSONObject(FAILS)?.has(deviceId) == true) {
+                save(JSONObject(state.toString()).apply {
+                    optJSONObject(FAILS)?.remove(deviceId)
+                    optJSONObject(QUICK)?.remove(deviceId)
+                    optJSONObject(OFFERED)?.remove(deviceId)
+                })
+            }
+        }
     }
 
     /** Ends live authorization while retaining pairing and the count of failed password attempts. */
     @Synchronized
     fun endGrants(deviceId: String) {
+        challenges.remove(deviceId)
         grants.values.removeAll { it.deviceId == deviceId }
     }
 
@@ -204,12 +289,10 @@ class AccessLock(
         return Failures(entry.optInt("n").coerceIn(0, MAX_FAILURES), entry.optLong("until"))
     }
 
-    private fun setFailures(deviceId: String, failures: Failures?) {
-        if (failures == null && state.optJSONObject(FAILS)?.has(deviceId) != true) return
+    private fun setFailures(deviceId: String, failures: Failures) {
         val next = JSONObject(state.toString())
         val all = next.optJSONObject(FAILS) ?: JSONObject()
-        if (failures == null) all.remove(deviceId)
-        else all.put(deviceId, JSONObject().put("n", failures.count).put("until", failures.untilMs))
+        all.put(deviceId, JSONObject().put("n", failures.count).put("until", failures.untilMs))
         save(next.put(FAILS, all))
     }
 
@@ -239,6 +322,10 @@ class AccessLock(
         private const val MAC = "mac"
         private const val NUMERIC = "numeric"
         private const val FAILS = "fails"
+        private const val OFFERED = "offered"
+        private const val QUICK = "quick"
+        private const val CHALLENGE_MS = 90_000L
+        private const val ENROLL_MS = 120_000L
 
         /** What is wrong with [password] as a new access password, or null when it can be used. */
         fun problem(password: String): Problem? {

@@ -11,7 +11,7 @@
 #   DD-Remote-Controller-<version>-ios.ipa              the iPhone and iPad controller, unsigned: SideStore or AltStore
 #                                                       signs it with the user's own Apple ID
 # plus SHA256SUMS and, for release versions, the release.json update manifest.
-# Usage: scripts/dist.sh [android|android-controller|macos|ios|windows|linux|all]   (default: all; "all" leaves out
+# Usage: scripts/dist.sh [android|android-controller|macos|ios|windows|linux|desktop|manifest|all]   (default: all; "all" leaves out
 # linux on other systems, since it is built on Linux)
 #
 # The Android files are release builds signed with the key named by DDREMOTE_KEYSTORE, DDREMOTE_KEYSTORE_PASSWORD,
@@ -120,11 +120,13 @@ case "$what" in
   ios) ios ;;
   windows) windows ;;
   linux) linux ;;
+  desktop) macos; ios; windows ;;
+  manifest) : ;;
   all)
     android; android_controller; macos; ios; windows
     if [ "$(uname -s)" = Linux ]; then linux; fi
     ;;
-  *) echo "usage: $0 [android|android-controller|macos|ios|windows|linux|all]" >&2; exit 2 ;;
+  *) echo "usage: $0 [android|android-controller|macos|ios|windows|linux|desktop|manifest|all]" >&2; exit 2 ;;
 esac
 
 (cd "$out" && {

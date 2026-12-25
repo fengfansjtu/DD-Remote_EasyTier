@@ -57,7 +57,7 @@ internal class QualityController(private val now: () -> Long) {
     private fun floorLevel() = LEVELS.indexOfFirst { it.fps <= cap }.coerceAtLeast(0)
 
     companion object {
-        val LEVELS = listOf(Level(60, 1.0), Level(30, 0.7), Level(15, 0.5), Level(10, 0.35), Level(5, 0.25))
+        val LEVELS = listOf(Level(60, 1.0), Level(45, 0.85), Level(30, 0.7), Level(15, 0.5), Level(10, 0.35), Level(5, 0.25))
         const val STEP_DOWN_GAP_MS = 1_500L
         const val STEP_UP_QUIET_MS = 8_000L
     }

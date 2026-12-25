@@ -68,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keys: SealedKeys
     private lateinit var network: NetworkWatch
     private val worker = Executors.newSingleThreadExecutor()
+    private val quickUnlock = QuickUnlock(this, worker)
+    private var ownerPromptActive = false
     private val apkInstaller by lazy { ApkInstaller(this) }
     private val prefs by lazy { getSharedPreferences("window", MODE_PRIVATE) }
     @Volatile private var shellUrl: Uri? = null
@@ -185,6 +187,7 @@ class MainActivity : AppCompatActivity() {
         pendingFileChooser = null
         if (::network.isInitialized) network.stop()
         if (isFinishing) runWorker { Ddcore.stop() }
+        quickUnlock.cancel()
         worker.shutdown()
         if (::web.isInitialized) web.destroy()
         super.onDestroy()
@@ -557,6 +560,20 @@ class MainActivity : AppCompatActivity() {
             "lan_qr_file" -> if (runCatching { pickQrImage.launch(arrayOf("image/*")) }.isFailure) {
                 eval("window.ddLanImage?.('')")
             }
+            "quick_unlock" -> {
+                val fromShell = shellUrl
+                if (!isShell(web.url?.let(Uri::parse))) return
+                if (ownerPromptActive) {
+                    val result = JSONObject().put("id", m.optString("id")).put("ok", false)
+                    eval("window.ddQuickResult?.($result)")
+                    return
+                }
+                quickUnlock.request(m) { result ->
+                    if (!isDestroyed && !isFinishing && shellUrl == fromShell && isShell(web.url?.let(Uri::parse))) {
+                        eval("window.ddQuickResult?.($result)")
+                    }
+                }
+            }
             "unlock_request" -> unlockWithOwner()
             "language" -> prefs.edit().putString("language", m.optString("pref", m.optString("lang"))).apply()
             "open" -> Uri.parse(m.optString("url")).takeIf(::isAllowedExternal)?.let { url ->
@@ -598,7 +615,12 @@ class MainActivity : AppCompatActivity() {
     // ---- the page's lock asks for this device's owner: fingerprint, face or the screen lock
 
     private fun unlockWithOwner() {
-        val answer = { ok: Boolean -> eval("window.ddUnlockResult && window.ddUnlockResult($ok)") }
+        if (quickUnlock.busy || ownerPromptActive) return eval("window.ddUnlockResult?.(false)")
+        ownerPromptActive = true
+        val answer = { ok: Boolean ->
+            ownerPromptActive = false
+            eval("window.ddUnlockResult && window.ddUnlockResult($ok)")
+        }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.unlock_title))
             .setSubtitle(getString(R.string.unlock_subtitle))
