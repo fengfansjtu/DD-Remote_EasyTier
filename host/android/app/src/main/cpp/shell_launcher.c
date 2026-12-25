@@ -45,22 +45,22 @@ static bool has_shell_ids(void) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 1;
+    int attr_fd = -1;
     if (geteuid() == 0) {
-        // Best-effort immediate SELinux transition to u:r:shell:s0 before dropping privileges and setting
-        // NO_NEW_PRIVS; using /proc/self/attr/exec with NO_NEW_PRIVS causes EACCES on kernels without nnp_transition.
-        int attr_fd = open("/proc/self/attr/current", O_WRONLY | O_CLOEXEC);
-        if (attr_fd >= 0) {
-            (void) write(attr_fd, SHELL_SECONTEXT, sizeof(SHELL_SECONTEXT));
-            close(attr_fd);
-        }
+        // Open /proc/self/attr/current before dropping uid (in case dumpable=0 restricts /proc/self),
+        // but perform the SELinux transition AFTER setgroups/setresgid/setresuid because u:r:shell:s0
+        // lacks SELinux capability setgid/setuid and would reject identity switching with EPERM.
+        attr_fd = open("/proc/self/attr/current", O_WRONLY | O_CLOEXEC);
         if (setgroups(SHELL_GROUP_COUNT, shell_groups) != 0 ||
             setresgid(SHELL_ID, SHELL_ID, SHELL_ID) != 0 ||
             setresuid(SHELL_ID, SHELL_ID, SHELL_ID) != 0) {
+            if (attr_fd >= 0) close(attr_fd);
             perror("remote shell: switch identity");
             return 1;
         }
     }
     if (!has_shell_ids() || !has_shell_groups()) {
+        if (attr_fd >= 0) close(attr_fd);
         fputs("remote shell: unexpected user or groups\n", stderr);
         return 1;
     }
@@ -69,8 +69,19 @@ int main(int argc, char **argv) {
     // sets also clears ambient capabilities. Prevent future execs from granting new privileges.
     struct __user_cap_header_struct header = { .version = _LINUX_CAPABILITY_VERSION_3 };
     struct __user_cap_data_struct empty_caps[_LINUX_CAPABILITY_U32S_3] = {0};
-    if (capset(&header, empty_caps) != 0 || prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0) {
-        perror("remote shell: drop privileges");
+    if (capset(&header, empty_caps) != 0) {
+        if (attr_fd >= 0) close(attr_fd);
+        perror("remote shell: drop capabilities");
+        return 1;
+    }
+    if (attr_fd >= 0) {
+        // Best-effort immediate SELinux transition to u:r:shell:s0 before setting NO_NEW_PRIVS;
+        // using /proc/self/attr/exec with NO_NEW_PRIVS causes EACCES on kernels without nnp_transition.
+        (void) write(attr_fd, SHELL_SECONTEXT, sizeof(SHELL_SECONTEXT));
+        close(attr_fd);
+    }
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0) {
+        perror("remote shell: set no_new_privs");
         return 1;
     }
     execl("/system/bin/sh", "sh", "-c", argv[1], (char *) NULL);

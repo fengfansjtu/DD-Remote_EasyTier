@@ -8,6 +8,10 @@
 DD远程 的重要变更记录在这里，以英文版为准。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0-easytier.1] - 2026-12-25
+
+- 修复开启 Enforcing SELinux 的 Root 设备（如 Magisk）在更新 0.3.3/0.4.0 后提示「已取得 Root，但未能切换到 Android 的 shell 身份」的问题：调整 `shell_launcher` 顺序，先完成 `setgroups/setresgid/setresuid` 与清理 capabilities，再切换 SELinux 域至 `u:r:shell:s0` 并设置 `NO_NEW_PRIVS`。
+
 ## [0.4.0-easytier] - 2026-12-25
 
 - 同步上游 DD-Remote `0.4.0` 全部新特性与修复：支持控制端「本机验证」（Face ID、触控 ID、Windows Hello、Android 系统验证，随时可切换访问密码解锁）、修复部分 Android 设备熄屏后点击/滑动失效、改善长时间待机后的连接恢复（已同步移植待处理重连机制至 `EasyTierManager`）、改进直连视频乱序处理与解码恢复，以及切换网络线路时尽量保留当前会话。

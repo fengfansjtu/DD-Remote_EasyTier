@@ -8,6 +8,10 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0-easytier.1] - 2026-12-25
+
+- Fixed Root authorization failing with "failed to switch to Android shell identity" (`EPERM` on `setgroups`) on Enforcing SELinux devices (e.g. Magisk): `shell_launcher` now switches uid/gid/groups and drops capabilities before writing `u:r:shell:s0` to `/proc/self/attr/current` and setting `NO_NEW_PRIVS`.
+
 ## [0.4.0-easytier] - 2026-12-25
 
 - Synced all upstream DD-Remote 0.4.0 features and fixes: biometric / system authentication quick unlock (Face ID, Touch ID, Windows Hello, Android system authentication) with password fallback, screen-off tap/swipe fixes (`VirtualTouchGesture`), extended standby reconnection (ported pending-rebind recovery to `EasyTierManager`), improved out-of-order video handling and decoder recovery, and active session preservation across route switches.
