@@ -368,8 +368,12 @@ internal fun EasyTierConfigCard(
     onEnabled: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var netName by remember(cfg.networkName) { mutableStateOf(cfg.networkName) }
-    var netSecret by remember(cfg.networkSecret) { mutableStateOf(cfg.networkSecret) }
+    var netName by remember(cfg.networkName) {
+        mutableStateOf(cfg.networkName.ifBlank { EasyTierConfig.DEFAULT_NETWORK_NAME })
+    }
+    var netSecret by remember(cfg.networkSecret) {
+        mutableStateOf(cfg.networkSecret.ifBlank { EasyTierConfig.DEFAULT_NETWORK_SECRET })
+    }
     var peersText by remember(cfg.peers) {
         mutableStateOf(cfg.peers.ifEmpty { EasyTierConfig.DEFAULT_PEERS }.joinToString(", "))
     }
@@ -383,7 +387,7 @@ internal fun EasyTierConfigCard(
                     enabled = checked
                     if (checked) {
                         val ready = if (netName.isBlank() || netSecret.isBlank()) {
-                            EasyTierConfig.generateDefault().also {
+                            EasyTierConfig.defaultConfig().also {
                                 netName = it.networkName
                                 netSecret = it.networkSecret
                                 peersText = it.peers.joinToString(", ")

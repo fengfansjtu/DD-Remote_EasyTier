@@ -12,7 +12,7 @@ DD远程 的重要变更记录在这里，以英文版为准。格式参照 [Kee
 
 - 同步上游 DD-Remote `0.4.1` 全部改进与修复：统一多线路回退恢复与虚拟局域网（`100.64.0.0/10` 及 VPN）配对、滚动式在线探测、保护健康活跃线路、延长 WebRTC 直连断线宽限期并节流恢复关键帧以改善弱网画质抖动、修复熄屏会话与 Root/Shizuku 授权待机恢复、虚拟屏与输入法绑定边界、引擎切换/解锁后音频恢复、密钥句柄失效恢复与更明确的密码保存提示、Android 多用户（Profile）音频与权限记录隔离、Windows 输入语言区域 ID 解析，以及 Android 发布包 v1/v2/v3 签名与校验。
 - 将内置用户态 EasyTier 进程（`easytier-helper`）从 v2.7.1 升级至 **v2.7.2** 正式版：降低内存占用、优化离线节点指数退避重连、增强多网卡 QUIC/UDP 连接稳定性、修复代理与 QUIC 资源泄漏并包含多项安全加固。
-- 保留中国大陆默认公共节点、独立共存 Android 包名（`versionCode` 升至 12）与指向 `fengfansjtu/DD-Remote_EasyTier` 的应用内更新。
+- 保留中国大陆默认公共节点、默认预填 EasyTier 组网名称与密钥为 `DD-Remote_EasyTier`、独立共存 Android 包名（`versionCode` 升至 12）与指向 `fengfansjtu/DD-Remote_EasyTier` 的应用内更新。
 
 ## [0.4.1]
 

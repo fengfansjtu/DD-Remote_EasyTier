@@ -451,14 +451,16 @@
     return netName || ip || '';
   }
 
+  const DEFAULT_EASYTIER_NAME = 'DD-Remote_EasyTier';
+  const DEFAULT_EASYTIER_SECRET = 'DD-Remote_EasyTier';
   let easyTierSecretSaved = false;
   async function loadEasyTierConfig() {
     try {
       const cfg = await api('/api/easytier/config');
       easyTierSecretSaved = Boolean(cfg?.hasSecret);
-      if ($('et-network-name')) $('et-network-name').value = cfg?.networkName || '';
+      if ($('et-network-name')) $('et-network-name').value = cfg?.networkName || DEFAULT_EASYTIER_NAME;
       if ($('et-network-secret')) {
-        $('et-network-secret').value = '';
+        $('et-network-secret').value = easyTierSecretSaved ? '' : DEFAULT_EASYTIER_SECRET;
         $('et-network-secret').placeholder = easyTierSecretSaved ? T.etNetworkSecretKeep : T.etNetworkSecret;
         $('et-network-secret').required = !easyTierSecretSaved;
       }
@@ -1886,7 +1888,8 @@
     try {
       await api('/api/easytier/disconnect', {});
       easyTierSecretSaved = false;
-      $('et-network-secret').value = '';
+      if ($('et-network-name')) $('et-network-name').value = DEFAULT_EASYTIER_NAME;
+      $('et-network-secret').value = DEFAULT_EASYTIER_SECRET;
       $('et-network-secret').placeholder = T.etNetworkSecret;
       $('et-network-secret').required = true;
       $('et-disconnect-btn').hidden = true;

@@ -12,7 +12,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Synced all upstream DD-Remote 0.4.1 improvements and fixes: unified route recovery and virtual LAN (100.64.0.0/10 & VPN) pairing, rolling presence probes, healthy active route preservation, wider WebRTC disconnect grace period, throttled resync keyframes and steadier weak-network quality adaptation, screen-off session and Root/Shizuku standby recovery, virtual display and keyboard binding fixes, audio recovery after engine changes or session unlock, stale host key handle recovery with clearer password save errors, Android profile isolation for audio/sensitive-access logs, Windows locale ID lookup fix, and v1/v2/v3 APK signature verification.
 - Upgraded embedded userspace EasyTier helper (`easytier-helper`) from v2.7.1 to **v2.7.2** (stable): lower memory usage, staggered offline peer reconnect backoff, improved multi-interface QUIC/UDP reliability, proxy/QUIC resource leak fixes, and security hardening.
-- Preserved China default public nodes, side-by-side Android package IDs (`versionCode` 12), and `fengfansjtu/DD-Remote_EasyTier` in-app updates.
+- Pre-filled default EasyTier network name and secret as `DD-Remote_EasyTier` across Host and Controller, while preserving China default public nodes, side-by-side Android package IDs (`versionCode` 12), and `fengfansjtu/DD-Remote_EasyTier` in-app updates.
 
 ## [0.4.1]
 

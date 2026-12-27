@@ -30,6 +30,8 @@ data class EasyTierConfig(
         get() = networkName.isNotBlank() && networkSecret.isNotBlank()
 
     companion object {
+        const val DEFAULT_NETWORK_NAME = "DD-Remote_EasyTier"
+        const val DEFAULT_NETWORK_SECRET = "DD-Remote_EasyTier"
         val DEFAULT_PEERS = listOf(
             "tcp://183.230.36.171:11010",
             "tcp://et1.fuis.top:11010",
@@ -46,6 +48,12 @@ data class EasyTierConfig(
             .map { it.trim() }
             .filter { it.isNotEmpty() && !RETIRED_PEERS.contains(it.lowercase()) }
             .distinct()
+
+        fun defaultConfig(): EasyTierConfig = EasyTierConfig(
+            networkName = DEFAULT_NETWORK_NAME,
+            networkSecret = DEFAULT_NETWORK_SECRET,
+            peers = DEFAULT_PEERS,
+        )
 
         fun generateDefault(): EasyTierConfig {
             val rnd = SecureRandom()
@@ -176,9 +184,9 @@ class EasyTierManager(
     fun ensureDefaultConfig(): EasyTierConfig {
         val current = _config.value
         if (current.isConfigured) return current
-        val generated = EasyTierConfig.generateDefault()
-        saveConfig(generated, startIfEnabled = false)
-        return generated
+        val defaultCfg = EasyTierConfig.defaultConfig()
+        saveConfig(defaultCfg, startIfEnabled = false)
+        return defaultCfg
     }
 
     @Synchronized
