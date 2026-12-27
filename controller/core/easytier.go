@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -30,7 +31,19 @@ import (
 const (
 	easyTierFileName = "easytier.sealed"
 	easyTierBoxLabel = "easytier-config"
+
+	// A helper that exits is started again after a delay that doubles from easyTierRetryMin to easyTierRetryMax.
+	// One that ran for easyTierStableRun starts over from the shortest delay.
+	easyTierRetryMin  = 2 * time.Second
+	easyTierRetryMax  = time.Minute
+	easyTierStableRun = time.Minute
+
+	// publicEasyTierSecret was the default secret of every 0.4.1-easytier install, so anyone can join a network
+	// that uses it and reach this device. It is never used to connect again.
+	publicEasyTierSecret = "DD-Remote_EasyTier"
 )
+
+var errPublicEasyTierSecret = errors.New("this network secret is public; use the one shown on the Android device")
 
 var defaultEasyTierPeers = []string{
 	"tcp://183.230.36.171:11010",
@@ -51,6 +64,8 @@ type sealedEasyTierRecord struct {
 	Config       EasyTierConfig `json:"config"`
 	LastIP       string         `json:"lastIp,omitempty"`
 	KnownPeerIPs []string       `json:"knownPeerIps,omitempty"`
+	// PublicSecretRetired tells the owner why this device left its network, until they set up a new one.
+	PublicSecretRetired bool `json:"publicSecretRetired,omitempty"`
 }
 
 type helperInitCmd struct {
@@ -88,19 +103,24 @@ type easyTierNode struct {
 	box        *sealBox
 	hub        *hub
 
-	mu        sync.Mutex
-	closed    bool
-	record    sealedEasyTierRecord
-	running   bool
-	dialAddr  string
-	secret    [32]byte
-	selfIP    netip.Addr
-	peerIPs   map[string]bool
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	procDone  chan struct{}
-	waiters   []chan struct{}
-	lastErr   string
+	// opMu serializes starting and stopping the helper, so at most one runs. Take it before mu, never after.
+	opMu sync.Mutex
+
+	mu         sync.Mutex
+	closed     bool
+	record     sealedEasyTierRecord
+	running    bool
+	dialAddr   string
+	secret     [32]byte
+	selfIP     netip.Addr
+	peerIPs    map[string]bool
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	procDone   chan struct{} // Closed once the last started helper is reaped and its state is published.
+	waiters    []chan struct{}
+	lastErr    string
+	retry      *time.Timer
+	retryDelay time.Duration
 }
 
 func newEasyTierNode(dir, helperPath, hostname string, key []byte, h *hub) (*easyTierNode, error) {
@@ -136,6 +156,11 @@ func (n *easyTierNode) loadRecordLocked() {
 	defer clear(plain)
 	var rec sealedEasyTierRecord
 	if json.Unmarshal(plain, &rec) == nil {
+		if strings.TrimSpace(rec.Config.NetworkSecret) == publicEasyTierSecret {
+			n.record = sealedEasyTierRecord{PublicSecretRetired: true}
+			_ = n.saveRecordLocked()
+			return
+		}
 		n.record = normalizeEasyTierRecord(rec)
 		if addr, err := netip.ParseAddr(n.record.LastIP); err == nil && addr.Is4() {
 			n.selfIP = addr
@@ -190,20 +215,26 @@ func normalizeEasyTierRecord(rec sealedEasyTierRecord) sealedEasyTierRecord {
 	return rec
 }
 
+func (c EasyTierConfig) configured() bool {
+	return c.NetworkName != "" && c.NetworkSecret != ""
+}
+
 func (n *easyTierNode) Start() {
 	n.mu.Lock()
-	if n.closed {
-		n.mu.Unlock()
-		return
-	}
-	cfg := n.record.Config
+	closed, cfg, retired := n.closed, n.record.Config, n.record.PublicSecretRetired
 	n.mu.Unlock()
-
-	if cfg.NetworkName == "" || cfg.NetworkSecret == "" {
-		n.hub.setTailnet(map[string]string{"state": "unconfigured"}, []phone{})
+	if closed {
 		return
 	}
-	_ = n.startHelper(cfg)
+	if !cfg.configured() {
+		state := map[string]string{"state": "unconfigured"}
+		if retired {
+			state["notice"] = "public_secret_retired"
+		}
+		n.hub.setTailnet(state, []phone{})
+		return
+	}
+	n.restart()
 }
 
 func (n *easyTierNode) Stop() {
@@ -211,10 +242,14 @@ func (n *easyTierNode) Stop() {
 	n.closed = true
 	n.notifyWaitersLocked()
 	n.mu.Unlock()
+	n.opMu.Lock()
+	defer n.opMu.Unlock()
 	n.stopHelper()
 }
 
 func (n *easyTierNode) Configure(cfg EasyTierConfig) error {
+	n.opMu.Lock()
+	defer n.opMu.Unlock()
 	n.mu.Lock()
 	if n.closed {
 		n.mu.Unlock()
@@ -234,8 +269,14 @@ func (n *easyTierNode) Configure(cfg EasyTierConfig) error {
 			return errors.New("network secret is required")
 		}
 	}
+	if cfg.NetworkSecret == publicEasyTierSecret {
+		n.mu.Unlock()
+		return errPublicEasyTierSecret
+	}
 	n.record.Config = cfg
+	n.record.PublicSecretRetired = false
 	n.lastErr = ""
+	n.retryDelay = 0
 	if err := n.saveRecordLocked(); err != nil {
 		n.mu.Unlock()
 		return err
@@ -246,7 +287,17 @@ func (n *easyTierNode) Configure(cfg EasyTierConfig) error {
 	return n.startHelper(cfg)
 }
 
+// easyTierConfigStatus lets the pages tell the retired public secret apart from a malformed configuration.
+func easyTierConfigStatus(err error) int {
+	if errors.Is(err, errPublicEasyTierSecret) {
+		return http.StatusGone
+	}
+	return http.StatusBadRequest
+}
+
 func (n *easyTierNode) Disconnect() error {
+	n.opMu.Lock()
+	defer n.opMu.Unlock()
 	n.mu.Lock()
 	n.record = sealedEasyTierRecord{}
 	n.dialAddr = ""
@@ -263,11 +314,18 @@ func (n *easyTierNode) Disconnect() error {
 	return nil
 }
 
+// Refresh asks a running helper for its peers, and starts a configured one that has stopped without waiting
+// for its next retry.
 func (n *easyTierNode) Refresh(ctx context.Context) {
 	n.mu.Lock()
 	stdin := n.stdin
 	running := n.running
+	stopped := n.cmd == nil
 	n.mu.Unlock()
+	if stopped {
+		n.restart()
+		return
+	}
 	if stdin != nil && running {
 		_, _ = io.WriteString(stdin, "{\"cmd\":\"refresh\"}\n")
 		wait := 500 * time.Millisecond
@@ -276,6 +334,36 @@ func (n *easyTierNode) Refresh(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// restart starts the helper if one should be running and none is.
+func (n *easyTierNode) restart() {
+	n.opMu.Lock()
+	defer n.opMu.Unlock()
+	n.mu.Lock()
+	cfg := n.record.Config
+	idle := !n.closed && n.cmd == nil && cfg.configured()
+	n.mu.Unlock()
+	if !idle {
+		return
+	}
+	n.stopHelper() // Clears a pending retry and lets the exited helper publish its last state first.
+	_ = n.startHelper(cfg)
+}
+
+func (n *easyTierNode) scheduleRetryLocked(ran time.Duration) {
+	if n.closed || !n.record.Config.configured() {
+		return
+	}
+	if n.retryDelay == 0 || ran >= easyTierStableRun {
+		n.retryDelay = easyTierRetryMin
+	} else {
+		n.retryDelay = min(n.retryDelay*2, easyTierRetryMax)
+	}
+	if n.retry != nil {
+		n.retry.Stop()
+	}
+	n.retry = time.AfterFunc(n.retryDelay, n.restart)
 }
 
 func (n *easyTierNode) WaitReady(ctx context.Context, targetIP string) error {
@@ -321,13 +409,12 @@ func (n *easyTierNode) ConfigSummary() map[string]any {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	cfg := n.record.Config
-	configured := cfg.NetworkName != "" && cfg.NetworkSecret != ""
 	peers := slices.Clone(cfg.Peers)
 	if len(peers) == 0 {
 		peers = slices.Clone(defaultEasyTierPeers)
 	}
 	return map[string]any{
-		"configured":  configured,
+		"configured":  cfg.configured(),
 		"networkName": cfg.NetworkName,
 		"peers":       peers,
 		"ipv4":        cfg.IPv4,
@@ -338,7 +425,7 @@ func (n *easyTierNode) ConfigSummary() map[string]any {
 func (n *easyTierNode) IsConfigured() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.record.Config.NetworkName != "" && n.record.Config.NetworkSecret != ""
+	return n.record.Config.configured()
 }
 
 func (n *easyTierNode) IsRunning() bool {
@@ -473,6 +560,7 @@ func (n *easyTierNode) resolveHelperBinary() (string, error) {
 	return "", fmt.Errorf("%s binary not found", name)
 }
 
+// stopHelper returns once no helper runs. The caller holds opMu.
 func (n *easyTierNode) stopHelper() {
 	n.mu.Lock()
 	cmd := n.cmd
@@ -483,42 +571,68 @@ func (n *easyTierNode) stopHelper() {
 	n.procDone = nil
 	n.running = false
 	n.dialAddr = ""
+	if n.retry != nil {
+		n.retry.Stop()
+		n.retry = nil
+	}
 	n.mu.Unlock()
 
 	if stdin != nil {
 		_, _ = io.WriteString(stdin, "{\"cmd\":\"stop\"}\n")
 		_ = stdin.Close()
 	}
-	if cmd != nil && done != nil {
+	if done == nil {
+		return
+	}
+	if cmd != nil {
 		select {
 		case <-done:
+			return
 		case <-time.After(1500 * time.Millisecond):
-			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
-			}
-			<-done
+			_ = cmd.Process.Kill()
 		}
 	}
+	<-done
 }
 
+// startFailed publishes why the helper could not be started. The caller holds opMu.
+func (n *easyTierNode) startFailed(cfg EasyTierConfig, err error, retry bool) error {
+	n.mu.Lock()
+	n.lastErr = err.Error()
+	if retry {
+		n.scheduleRetryLocked(0)
+	}
+	n.notifyWaitersLocked()
+	n.mu.Unlock()
+	n.hub.setTailnet(map[string]string{
+		"state":       "error",
+		"message":     err.Error(),
+		"networkName": cfg.NetworkName,
+	}, []phone{})
+	return err
+}
+
+// startHelper launches the helper. The caller holds opMu and has stopped the previous one.
 func (n *easyTierNode) startHelper(cfg EasyTierConfig) error {
 	bin, err := n.resolveHelperBinary()
 	if err != nil {
-		n.mu.Lock()
-		n.lastErr = err.Error()
-		n.notifyWaitersLocked()
-		n.mu.Unlock()
-		n.hub.setTailnet(map[string]string{
-			"state":       "error",
-			"message":     err.Error(),
-			"networkName": cfg.NetworkName,
-		}, []phone{})
-		return err
+		return n.startFailed(cfg, err, false)
 	}
 
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
-		return err
+		return n.startFailed(cfg, err, true)
+	}
+	line, err := json.Marshal(helperInitCmd{
+		Cmd:           "init",
+		Secret:        hex.EncodeToString(secret[:]),
+		NetworkName:   cfg.NetworkName,
+		NetworkSecret: cfg.NetworkSecret,
+		Peers:         cfg.Peers,
+		IPv4:          cfg.IPv4,
+	})
+	if err != nil {
+		return n.startFailed(cfg, err, false)
 	}
 
 	n.hub.setTailnet(map[string]string{
@@ -529,21 +643,16 @@ func (n *easyTierNode) startHelper(cfg EasyTierConfig) error {
 	cmd := exec.Command(bin, "--mode", "controller", "--hostname", n.hostname)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return n.startFailed(cfg, err, true)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
-		return err
+		return n.startFailed(cfg, err, true)
 	}
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
-		n.hub.setTailnet(map[string]string{
-			"state":       "error",
-			"message":     err.Error(),
-			"networkName": cfg.NetworkName,
-		}, []phone{})
-		return err
+		return n.startFailed(cfg, err, true)
 	}
 
 	done := make(chan struct{})
@@ -556,30 +665,17 @@ func (n *easyTierNode) startHelper(cfg EasyTierConfig) error {
 	n.dialAddr = ""
 	n.lastErr = ""
 	n.mu.Unlock()
+	// The reader also reaps the process, so it must run before anything here can wait for the helper to exit.
+	go n.readLoop(cmd, stdout, done, cfg.NetworkName, time.Now())
 
-	initPayload := helperInitCmd{
-		Cmd:           "init",
-		Secret:        hex.EncodeToString(secret[:]),
-		NetworkName:   cfg.NetworkName,
-		NetworkSecret: cfg.NetworkSecret,
-		Peers:         cfg.Peers,
-		IPv4:          cfg.IPv4,
-	}
-	line, err := json.Marshal(initPayload)
-	if err != nil {
-		n.stopHelper()
-		return err
-	}
 	if _, err := stdin.Write(append(line, '\n')); err != nil {
 		n.stopHelper()
-		return err
+		return n.startFailed(cfg, err, true)
 	}
-
-	go n.readLoop(cmd, stdout, done, cfg.NetworkName)
 	return nil
 }
 
-func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan struct{}, networkName string) {
+func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan struct{}, networkName string, started time.Time) {
 	defer close(done)
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -595,7 +691,7 @@ func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan s
 		}
 		switch ev.Type {
 		case "up", "status":
-			n.handleMeshEvent(ev, networkName)
+			n.handleMeshEvent(cmd, ev, networkName)
 		case "error":
 			sawError = true
 			msg := strings.TrimSpace(ev.Message)
@@ -629,12 +725,15 @@ func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan s
 		n.stdin = nil
 		n.running = false
 		n.dialAddr = ""
-		if stillCurrent && !sawError && n.lastErr == "" {
-			if waitErr != nil {
-				n.lastErr = waitErr.Error()
-			} else {
-				n.lastErr = "EasyTier helper exited unexpectedly"
+		if stillCurrent {
+			if !sawError && n.lastErr == "" {
+				if waitErr != nil {
+					n.lastErr = waitErr.Error()
+				} else {
+					n.lastErr = "EasyTier helper exited unexpectedly"
+				}
 			}
+			n.scheduleRetryLocked(time.Since(started))
 		}
 		n.notifyWaitersLocked()
 	}
@@ -650,7 +749,7 @@ func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan s
 	}
 }
 
-func (n *easyTierNode) handleMeshEvent(ev helperEvent, fallbackNet string) {
+func (n *easyTierNode) handleMeshEvent(cmd *exec.Cmd, ev helperEvent, fallbackNet string) {
 	selfIPStr := ""
 	var selfAddr netip.Addr
 	for _, s := range ev.IPs {
@@ -670,8 +769,12 @@ func (n *easyTierNode) handleMeshEvent(ev helperEvent, fallbackNet string) {
 	}
 
 	phones := make([]phone, 0, len(ev.Peers))
-	peerSet := make(map[string]bool, len(ev.Peers)+len(n.record.KnownPeerIPs))
 	n.mu.Lock()
+	if n.cmd != cmd { // A helper being stopped can still have events queued.
+		n.mu.Unlock()
+		return
+	}
+	peerSet := make(map[string]bool, len(ev.Peers)+len(n.record.KnownPeerIPs))
 	for _, known := range n.record.KnownPeerIPs {
 		peerSet[known] = true
 	}

@@ -29,6 +29,7 @@
       pairCatRetry: '返回重试',
       pairCatFailedTitle: '未完成配对',
       pairCatInvalid: '邀请链接无效或格式有误，请在 Android 设备上重新生成。',
+      pairCatRetired: '这个邀请使用的公共默认密钥已停用。请先更新 Android 设备上的 DD远程，再重新生成邀请。',
       pairCatMismatch: '设备身份校验失败，请确认邀请链接来自你要连接的 Android 设备。',
       pairCatFailed: '无法加入 EasyTier 网络或配对超时，请检查网络与节点设置后重试。',
       pairAccountReady: '在 Android 设备上开启 EasyTier 并加入相同网络名称与密钥，设备会自动出现在「我的设备」。',
@@ -45,6 +46,7 @@
       etDisconnect: '断开 EasyTier',
       etConfigSaved: '正在连接 EasyTier 网络…',
       etConfigFailed: '请填写网络名称与网络密钥后重试。',
+      etSecretPublic: '这是旧版公开的默认密钥，已停用。请填写 Android 设备上显示的网络名称与密钥。',
       tailReconnecting: '等待对端',
       tailReconnectingTitle: 'EasyTier 正在同步节点',
       tailReconnectingDetail: account => account
@@ -113,6 +115,7 @@
       website: '官方网站', sourceCode: '开源代码', privacyTitle: '隐私政策', licensesTitle: '开源许可',
       tailSignedOut: '未配置', tailFailed: '连接失败',
       tailSetup: '设置与 Android 设备相同的 EasyTier 网络名称和密钥（纯用户态运行，无需 Root 或 VPN）。',
+      tailSecretRetired: '旧版的公共默认网络任何人都能加入，已停用。请更新 Android 设备上的 DD远程，在「添加设备」中生成新的 EasyTier 邀请，再用这里扫码或粘贴链接重新加入。',
       connect: '连接',
       phonesTitle: '我的设备', discoveredTitle: '新发现的 Android 设备',
       newlyFound: '新发现', lastOnline: '上次在线', lastSignedIn: '上次已连接',
@@ -186,6 +189,7 @@
       pairCatRetry: 'Try again',
       pairCatFailedTitle: 'Pairing incomplete',
       pairCatInvalid: 'The invitation link is invalid. Create a new one on Android.',
+      pairCatRetired: 'This invitation uses the retired public default secret. Update DD-Remote on Android, then create a new invitation.',
       pairCatMismatch: 'Device verification failed. Check that the invitation came from the intended Android device.',
       pairCatFailed: 'Could not join EasyTier or pair in time. Check your network and try again.',
       pairAccountReady: 'Join the same EasyTier network name and secret on Android and turn on Remote. The device will appear in My devices.',
@@ -202,6 +206,7 @@
       etDisconnect: 'Disconnect',
       etConfigSaved: 'Connecting to EasyTier mesh…',
       etConfigFailed: 'Enter both network name and secret, then try again.',
+      etSecretPublic: 'This is the retired public default secret. Enter the network name and secret shown on your Android device.',
       tailReconnecting: 'Syncing peers',
       tailReconnectingTitle: 'Waiting for EasyTier peers',
       tailReconnectingDetail: account => account
@@ -270,6 +275,7 @@
       website: 'Website', sourceCode: 'Source code', privacyTitle: 'Privacy policy', licensesTitle: 'Open-source licenses',
       tailSignedOut: 'Not configured', tailFailed: 'Connection failed',
       tailSetup: 'Configure the same EasyTier network name and secret as your Android device (userspace mesh — no root or VPN needed).',
+      tailSecretRetired: 'The old public default network was open to anyone and has been turned off. Update DD-Remote on Android, create a new EasyTier invitation under Add device, then scan or paste it here to rejoin.',
       connect: 'Connect',
       phonesTitle: 'My devices', discoveredTitle: 'Discovered Android devices',
       newlyFound: 'Newly found', lastOnline: 'Previously online', lastSignedIn: 'Previously connected',
@@ -451,16 +457,14 @@
     return netName || ip || '';
   }
 
-  const DEFAULT_EASYTIER_NAME = 'DD-Remote_EasyTier';
-  const DEFAULT_EASYTIER_SECRET = 'DD-Remote_EasyTier';
   let easyTierSecretSaved = false;
   async function loadEasyTierConfig() {
     try {
       const cfg = await api('/api/easytier/config');
       easyTierSecretSaved = Boolean(cfg?.hasSecret);
-      if ($('et-network-name')) $('et-network-name').value = cfg?.networkName || DEFAULT_EASYTIER_NAME;
+      if ($('et-network-name')) $('et-network-name').value = cfg?.networkName || '';
       if ($('et-network-secret')) {
-        $('et-network-secret').value = easyTierSecretSaved ? '' : DEFAULT_EASYTIER_SECRET;
+        $('et-network-secret').value = '';
         $('et-network-secret').placeholder = easyTierSecretSaved ? T.etNetworkSecretKeep : T.etNetworkSecret;
         $('et-network-secret').required = !easyTierSecretSaved;
       }
@@ -499,7 +503,8 @@
         heading = T.tailReconnectingTitle;
       } else {
         status = running ? (iosHome && !devicesReady ? T.lastSignedIn : T.signedIn()) : T.tailSignedOut;
-        detail = running ? (accountLabel ? T.pairAccountReadyWithAccount(accountLabel) : T.pairAccountReady) : T.tailSetup;
+        detail = running ? (accountLabel ? T.pairAccountReadyWithAccount(accountLabel) : T.pairAccountReady)
+          : state.notice === 'public_secret_retired' ? T.tailSecretRetired : T.tailSetup;
         heading = running ? T.pairAccountSignedTitle : T.pairAccountSetupTitle;
       }
     }
@@ -1752,7 +1757,7 @@
     const titleKey = connecting ? 'pairCatConnectingTitle' : 'pairCatFailedTitle';
     labelPairingElement('connection-heading', titleKey);
     labelPairingElement('pair-cat-status', {
-      connecting: 'pairCatConnecting', expired: 'pairCatInvalid',
+      connecting: 'pairCatConnecting', expired: 'pairCatInvalid', retired: 'pairCatRetired',
       mismatch: 'pairCatMismatch', failed: 'pairCatFailed',
     }[state.state] || 'pairCatFailed');
     const detail = $('pair-cat-detail');
@@ -1776,7 +1781,7 @@
       showTailcatPairing({ state: 'paired', phone });
     } catch (err) {
       if (generation === tailcatGeneration && pairPane === 'catWait') {
-        const nextState = err.status === 400 ? 'expired' : err.status === 412 ? 'mismatch' : 'failed';
+        const nextState = err.status === 400 ? 'expired' : err.status === 410 ? 'retired' : err.status === 412 ? 'mismatch' : 'failed';
         showTailcatPairing({ state: nextState });
       }
     } finally {
@@ -1877,8 +1882,8 @@
       $('et-disconnect-btn').hidden = false;
       pairStatus('et-config-status');
       renderTailStatus();
-    } catch (_) {
-      pairStatus('et-config-status', 'etConfigFailed', true);
+    } catch (err) {
+      pairStatus('et-config-status', err.status === 410 ? 'etSecretPublic' : 'etConfigFailed', true);
     } finally {
       $('et-save-btn').disabled = false;
     }
@@ -1888,8 +1893,7 @@
     try {
       await api('/api/easytier/disconnect', {});
       easyTierSecretSaved = false;
-      if ($('et-network-name')) $('et-network-name').value = DEFAULT_EASYTIER_NAME;
-      $('et-network-secret').value = DEFAULT_EASYTIER_SECRET;
+      $('et-network-secret').value = '';
       $('et-network-secret').placeholder = T.etNetworkSecret;
       $('et-network-secret').required = true;
       $('et-disconnect-btn').hidden = true;

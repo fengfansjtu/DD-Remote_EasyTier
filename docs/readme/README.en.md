@@ -41,7 +41,7 @@ This repository preserves the virtual display engine, hardware encoding, rootles
 
 1. **Configure matching network credentials**: On both **Host** and **Controller**, set the exact same:
    - **Network Name**
-   - **Network Secret** (choose a strong private secret so unrelated devices cannot join your mesh)
+   - **Network Secret** (the Host generates a random one on first use, and scanning or pasting its invitation copies it to the Controller; you can also set your own strong secret)
 2. **Built-in default Mainland China public nodes** (ready out of the box, or replace with your self-hosted `easytier-core` peers):
    - `tcp://183.230.36.171:11010`
    - `tcp://et1.fuis.top:11010`

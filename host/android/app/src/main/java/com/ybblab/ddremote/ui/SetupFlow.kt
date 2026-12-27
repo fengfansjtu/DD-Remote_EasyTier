@@ -368,41 +368,47 @@ internal fun EasyTierConfigCard(
     onEnabled: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var netName by remember(cfg.networkName) {
-        mutableStateOf(cfg.networkName.ifBlank { EasyTierConfig.DEFAULT_NETWORK_NAME })
-    }
-    var netSecret by remember(cfg.networkSecret) {
-        mutableStateOf(cfg.networkSecret.ifBlank { EasyTierConfig.DEFAULT_NETWORK_SECRET })
-    }
+    var netName by remember(cfg.networkName) { mutableStateOf(cfg.networkName) }
+    var netSecret by remember(cfg.networkSecret) { mutableStateOf(cfg.networkSecret) }
     var peersText by remember(cfg.peers) {
         mutableStateOf(cfg.peers.ifEmpty { EasyTierConfig.DEFAULT_PEERS }.joinToString(", "))
     }
     var showSecret by remember { mutableStateOf(false) }
     var enabled by remember(manager.enabled) { mutableStateOf(manager.enabled) }
+    fun connect(candidate: EasyTierConfig): Boolean {
+        val problem = when {
+            candidate.usesPublicSecret -> R.string.ui_easytier_secret_public
+            !manager.updateConfig(candidate, enableAndStart = true) -> R.string.ui_easytier_save_failed
+            else -> null
+        }
+        if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show() else onEnabled()
+        return problem == null
+    }
 
     Card {
         Column(Modifier.padding(bottom = 14.dp)) {
             SettingRow(RemoteIcons.Globe, stringResource(R.string.easytier_title)) {
                 RemoteSwitch(enabled, enabled = manager.available, onCheckedChange = { checked ->
-                    enabled = checked
-                    if (checked) {
-                        val ready = if (netName.isBlank() || netSecret.isBlank()) {
-                            EasyTierConfig.defaultConfig().also {
-                                netName = it.networkName
-                                netSecret = it.networkSecret
-                                peersText = it.peers.joinToString(", ")
-                            }
-                        } else {
+                    if (!checked) {
+                        enabled = false
+                        manager.enabled = false
+                    } else if (netName.isNotBlank() && netSecret.isNotBlank()) {
+                        enabled = connect(
                             EasyTierConfig(
                                 networkName = netName,
                                 networkSecret = netSecret,
                                 peers = EasyTierConfig.parsePeers(peersText).ifEmpty { EasyTierConfig.DEFAULT_PEERS },
-                            )
-                        }
-                        manager.updateConfig(ready, enableAndStart = true)
-                        onEnabled()
+                            ),
+                        )
+                    } else if (cfg.secretUnreadable) {
+                        // A saved network must not be swapped for a new one behind the owner's back.
+                        Toast.makeText(context, R.string.ui_easytier_secret_unreadable, Toast.LENGTH_LONG).show()
                     } else {
-                        manager.enabled = false
+                        val generated = EasyTierConfig.generateDefault()
+                        netName = generated.networkName
+                        netSecret = generated.networkSecret
+                        peersText = generated.peers.joinToString(", ")
+                        enabled = connect(generated)
                     }
                 })
             }
@@ -457,17 +463,17 @@ internal fun EasyTierConfigCard(
                             Toast.makeText(context, R.string.ui_easytier_invalid, Toast.LENGTH_SHORT).show()
                             return@PrimaryActionButton
                         }
-                        enabled = true
-                        manager.updateConfig(
+                        val saved = connect(
                             EasyTierConfig(
                                 networkName = netName,
                                 networkSecret = netSecret,
                                 peers = EasyTierConfig.parsePeers(peersText).ifEmpty { EasyTierConfig.DEFAULT_PEERS },
                             ),
-                            enableAndStart = true,
                         )
-                        onEnabled()
-                        Toast.makeText(context, R.string.ui_easytier_saved, Toast.LENGTH_SHORT).show()
+                        if (saved) {
+                            enabled = true
+                            Toast.makeText(context, R.string.ui_easytier_saved, Toast.LENGTH_SHORT).show()
+                        }
                     },
                 )
             }
@@ -475,7 +481,10 @@ internal fun EasyTierConfigCard(
     }
     if (state.status == EasyTierState.Status.ERROR || state.status == EasyTierState.Status.UNAVAILABLE) {
         GroupFooter(easyTierStatusText(state, manager.enabled, cfg.isConfigured), warning = true)
+    } else if (cfg.secretUnreadable) {
+        GroupFooter(stringResource(R.string.ui_easytier_secret_unreadable), warning = true)
     }
+    if (cfg.publicSecretReplaced) GroupFooter(stringResource(R.string.ui_easytier_public_replaced), warning = true)
 }
 
 @Composable
@@ -551,7 +560,11 @@ internal fun easyTierStatusText(state: EasyTierState, enabled: Boolean, configur
     } else {
         stringResource(R.string.ui_easytier_connecting)
     }
-    EasyTierState.Status.ERROR -> stringResource(R.string.easytier_error, state.message)
+    EasyTierState.Status.ERROR -> if (state.message == EasyTierState.SECRET_UNREADABLE) {
+        stringResource(R.string.ui_easytier_secret_unreadable)
+    } else {
+        stringResource(R.string.easytier_error, state.message)
+    }
 }
 
 /**

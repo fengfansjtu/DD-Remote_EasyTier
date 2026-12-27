@@ -68,6 +68,10 @@
     <string name="ui_easytier_save_connect">保存并连接</string>
     <string name="ui_easytier_saved">EasyTier 配置已保存</string>
     <string name="ui_easytier_invalid">请填写网络名称和网络密钥。</string>
+    <string name="ui_easytier_secret_unreadable">无法读取已保存的网络密钥。请在「连接方式」中重新输入密钥并保存。</string>
+    <string name="ui_easytier_secret_public">这是旧版公开的默认密钥，任何人都能加入，已停用。请换一个密钥，或点「随机生成」。</string>
+    <string name="ui_easytier_save_failed">无法安全保存网络密钥，配置未更改。请稍后重试。</string>
+    <string name="ui_easytier_public_replaced">旧版的公共默认网络任何人都能加入，已停用，并为本机生成了新的网络名称和密钥。请在「添加设备」中生成 EasyTier 邀请，让控制端重新加入。</string>
     <string name="ui_easytier_peers_count">网内 %1$d 台设备</string>
 
     <!-- 第 5 步：准备好了 -->

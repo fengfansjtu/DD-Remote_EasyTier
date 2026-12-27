@@ -8,6 +8,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -658,6 +659,9 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
     val added = remember(trustVersion, knownDevices, invitation) {
         app.trust.listDevices().firstOrNull { invitation != null && it.id !in knownDevices }
     }
+    LaunchedEffect(added) {
+        if (added != null && view == PairingView.EASYTIER) app.easytier.controllerJoined()
+    }
     val current = invitation
     var now by remember(current) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(current) {
@@ -718,7 +722,14 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                         stringResource(R.string.ui_pair_easytier_setup_btn),
                         onClick = {
                             val cfg = app.easytier.ensureDefaultConfig()
-                            app.easytier.updateConfig(cfg, enableAndStart = true)
+                            if (cfg == null || !app.easytier.updateConfig(cfg, enableAndStart = true)) {
+                                val problem = if (app.easytier.config.value.secretUnreadable) {
+                                    R.string.ui_easytier_secret_unreadable
+                                } else {
+                                    R.string.ui_easytier_save_failed
+                                }
+                                Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+                            }
                         },
                     )
                     running && current != null -> {

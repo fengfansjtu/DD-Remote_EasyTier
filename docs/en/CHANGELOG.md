@@ -8,6 +8,15 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.1-easytier.1] - 2026-12-28
+
+- **Security fix, update soon.** 0.4.1-easytier pre-filled the same published EasyTier network name and secret for everyone. Anyone could join that network and possibly reach TCP services meant only for the device itself, on both the Android devices and the controller computers in it. Each Android device now generates its own random secret on first use, and neither side accepts the public secret any more.
+- **If you kept the default secret, rejoin once.** After the update the host moves to a new random network and the controller leaves the public one. On the Android device, open Add a device › EasyTier, then scan the QR code or paste the invitation on the controller. If you use it across networks, make sure you can reach the Android device in person before updating. Networks with your own secret are not affected.
+- Fixed the EasyTier configuration being silently replaced when Android Keystore could not read the saved secret. The host now keeps the network, tries again, and asks for the secret if it still cannot be read. It also reports when a secret cannot be stored securely instead of saving an empty one.
+- Fixed the controller staying disconnected after its EasyTier process exited. It now retries on its own, and reconnects at once when the network returns or devices are refreshed.
+- Fixed the controller hanging while saving the EasyTier configuration when the process exited right after starting.
+- Fixed leftover background processes after saving the EasyTier configuration several times in a row.
+
 ## [0.4.1-easytier] - 2026-12-28
 
 - Synced all upstream DD-Remote 0.4.1 improvements and fixes: unified route recovery and virtual LAN (100.64.0.0/10 & VPN) pairing, rolling presence probes, healthy active route preservation, wider WebRTC disconnect grace period, throttled resync keyframes and steadier weak-network quality adaptation, screen-off session and Root/Shizuku standby recovery, virtual display and keyboard binding fixes, audio recovery after engine changes or session unlock, stale host key handle recovery with clearer password save errors, Android profile isolation for audio/sensitive-access logs, Windows locale ID lookup fix, and v1/v2/v3 APK signature verification.

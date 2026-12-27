@@ -913,7 +913,7 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 				return
 			}
 			if err := et.Configure(body); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
+				w.WriteHeader(easyTierConfigStatus(err))
 				json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
 				return
 			}
@@ -961,7 +961,7 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 				return
 			}
 			if err := et.Configure(etInvite.config); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				http.Error(w, err.Error(), easyTierConfigStatus(err))
 				return
 			}
 			et.RememberPeerIP(etInvite.ip)

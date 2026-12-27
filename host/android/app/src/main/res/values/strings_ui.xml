@@ -68,6 +68,10 @@
     <string name="ui_easytier_save_connect">Save &amp; connect</string>
     <string name="ui_easytier_saved">EasyTier configuration saved</string>
     <string name="ui_easytier_invalid">Enter both a network name and network secret.</string>
+    <string name="ui_easytier_secret_unreadable">The saved network secret cannot be read. Enter it again under Connection and save.</string>
+    <string name="ui_easytier_secret_public">This is the old public default secret, which lets anyone join. Choose another one or tap Generate random.</string>
+    <string name="ui_easytier_save_failed">The network secret could not be stored securely, so nothing was changed. Try again later.</string>
+    <string name="ui_easytier_public_replaced">The old public default network was open to anyone and has been turned off. This device now has its own network name and secret. Create an EasyTier invitation under Add device so your controllers can rejoin.</string>
     <string name="ui_easytier_peers_count">%1$d peer(s) in mesh</string>
 
     <!-- Step 5: ready -->

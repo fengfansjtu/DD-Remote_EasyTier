@@ -25,13 +25,20 @@ data class EasyTierConfig(
     val networkSecret: String = "",
     val peers: List<String> = DEFAULT_PEERS,
     val ipv4: String = "",
+    /** A network is saved but its secret cannot be read, so the owner must enter it again. */
+    val secretUnreadable: Boolean = false,
+    /** This phone left the public default network for one of its own, and no controller has joined that one yet. */
+    val publicSecretReplaced: Boolean = false,
 ) {
     val isConfigured: Boolean
         get() = networkName.isNotBlank() && networkSecret.isNotBlank()
 
+    val usesPublicSecret: Boolean
+        get() = networkSecret.trim() == PUBLIC_SECRET
+
     companion object {
-        const val DEFAULT_NETWORK_NAME = "DD-Remote_EasyTier"
-        const val DEFAULT_NETWORK_SECRET = "DD-Remote_EasyTier"
+        /** The default secret of every 0.4.1-easytier install: anyone can join its network, so it is never used again. */
+        private const val PUBLIC_SECRET = "DD-Remote_EasyTier"
         val DEFAULT_PEERS = listOf(
             "tcp://183.230.36.171:11010",
             "tcp://et1.fuis.top:11010",
@@ -48,12 +55,6 @@ data class EasyTierConfig(
             .map { it.trim() }
             .filter { it.isNotEmpty() && !RETIRED_PEERS.contains(it.lowercase()) }
             .distinct()
-
-        fun defaultConfig(): EasyTierConfig = EasyTierConfig(
-            networkName = DEFAULT_NETWORK_NAME,
-            networkSecret = DEFAULT_NETWORK_SECRET,
-            peers = DEFAULT_PEERS,
-        )
 
         fun generateDefault(): EasyTierConfig {
             val rnd = SecureRandom()
@@ -87,6 +88,11 @@ data class EasyTierState(
     enum class Status { OFF, UNAVAILABLE, STARTING, RUNNING, ERROR }
 
     val address: String? get() = addresses.firstOrNull()
+
+    companion object {
+        /** [message] when the saved network secret cannot be read. */
+        const val SECRET_UNREADABLE = "secret_unreadable"
+    }
 }
 
 internal fun EasyTierState.after(line: String, configuredNetwork: String): EasyTierState {
@@ -144,7 +150,7 @@ class EasyTierManager(
         EasyTierState(if (helper.canExecute()) EasyTierState.Status.OFF else EasyTierState.Status.UNAVAILABLE)
     )
     val state: StateFlow<EasyTierState> = _state.asStateFlow()
-    private val _config = MutableStateFlow(loadConfig())
+    private val _config = MutableStateFlow(readConfig())
     val config: StateFlow<EasyTierConfig> = _config.asStateFlow()
 
     @Volatile private var process: Process? = null
@@ -165,6 +171,17 @@ class EasyTierManager(
 
     val available: Boolean get() = helper.canExecute()
 
+    private fun readConfig(): EasyTierConfig {
+        val stored = loadConfig()
+        if (!stored.usesPublicSecret) return stored
+        val own = EasyTierConfig.generateDefault()
+        val replacement = stored.copy(
+            networkName = own.networkName, networkSecret = own.networkSecret, publicSecretReplaced = true,
+        )
+        // Stay off the public network even when the new secret cannot be saved yet; a later read tries again.
+        return if (persist(replacement)) replacement else stored.copy(networkSecret = "", secretUnreadable = true)
+    }
+
     private fun loadConfig(): EasyTierConfig {
         val net = prefs.getString(KEY_NETWORK_NAME, "").orEmpty().trim()
         val peersRaw = prefs.getString(KEY_PEERS, "").orEmpty()
@@ -174,43 +191,73 @@ class EasyTierManager(
             prefs.edit().putString(KEY_PEERS, peers.joinToString(",")).apply()
         }
         val ipv4 = prefs.getString(KEY_IPV4, "").orEmpty().trim()
-        val secret = prefs.getString(KEY_NETWORK_SECRET_SEALED, null)
-            ?.let { runCatching { secretVault.openText(it) }.getOrNull() }
-            .orEmpty()
-        return EasyTierConfig(networkName = net, networkSecret = secret, peers = peers, ipv4 = ipv4)
+        val secret = prefs.getString(KEY_NETWORK_SECRET_SEALED, null)?.let { sealed ->
+            runCatching { secretVault.openText(sealed) }
+                .onFailure { Log.w(TAG, "could not read the saved EasyTier secret", it) }
+                .getOrNull()
+        }.orEmpty()
+        return EasyTierConfig(
+            networkName = net, networkSecret = secret, peers = peers, ipv4 = ipv4,
+            // A name is only ever saved together with a secret.
+            secretUnreadable = net.isNotEmpty() && secret.isBlank(),
+            publicSecretReplaced = prefs.getBoolean(KEY_PUBLIC_SECRET_REPLACED, false),
+        )
     }
 
+    /** Saves [cfg], or changes nothing and returns false when its secret cannot be sealed. */
+    private fun persist(cfg: EasyTierConfig): Boolean {
+        val sealed = runCatching { secretVault.sealText(cfg.networkSecret) }.getOrElse {
+            Log.w(TAG, "could not seal the EasyTier secret", it)
+            return false
+        }
+        prefs.edit()
+            .putString(KEY_NETWORK_NAME, cfg.networkName)
+            .putString(KEY_PEERS, cfg.peers.joinToString(","))
+            .putString(KEY_IPV4, cfg.ipv4)
+            .putString(KEY_NETWORK_SECRET_SEALED, sealed)
+            .putBoolean(KEY_PUBLIC_SECRET_REPLACED, cfg.publicSecretReplaced)
+            .apply()
+        return true
+    }
+
+    /**
+     * The saved network, or a new one with its own random secret on first use. Null when neither can be stored, or
+     * when a network is saved but unreadable: replacing that one is the owner's decision.
+     */
     @Synchronized
-    fun ensureDefaultConfig(): EasyTierConfig {
+    fun ensureDefaultConfig(): EasyTierConfig? {
+        if (_config.value.secretUnreadable) _config.value = readConfig()
         val current = _config.value
         if (current.isConfigured) return current
-        val defaultCfg = EasyTierConfig.defaultConfig()
-        saveConfig(defaultCfg, startIfEnabled = false)
-        return defaultCfg
+        if (current.secretUnreadable) return null
+        return if (saveConfig(EasyTierConfig.generateDefault(), startIfEnabled = false)) _config.value else null
     }
 
+    /** False when nothing was saved: the secret is incomplete, public, or could not be sealed. */
     @Synchronized
-    fun updateConfig(newConfig: EasyTierConfig, enableAndStart: Boolean = enabled) {
+    fun updateConfig(newConfig: EasyTierConfig, enableAndStart: Boolean = enabled): Boolean =
         saveConfig(newConfig, startIfEnabled = enableAndStart)
+
+    /** A controller joined the network that replaced the public one, so the owner needs no more reminding. */
+    @Synchronized
+    fun controllerJoined() {
+        if (!_config.value.publicSecretReplaced) return
+        prefs.edit().remove(KEY_PUBLIC_SECRET_REPLACED).apply()
+        _config.value = _config.value.copy(publicSecretReplaced = false)
     }
 
     @Synchronized
-    private fun saveConfig(newConfig: EasyTierConfig, startIfEnabled: Boolean) {
+    private fun saveConfig(newConfig: EasyTierConfig, startIfEnabled: Boolean): Boolean {
         val cleaned = EasyTierConfig(
             networkName = newConfig.networkName.trim(),
             networkSecret = newConfig.networkSecret.trim(),
             peers = EasyTierConfig.parsePeers(newConfig.peers.joinToString(",")).ifEmpty { EasyTierConfig.DEFAULT_PEERS },
             ipv4 = newConfig.ipv4.trim(),
+            // Saving the same network again, as the switch does, still leaves the controllers to be moved over.
+            publicSecretReplaced = _config.value.publicSecretReplaced &&
+                newConfig.networkSecret.trim() == _config.value.networkSecret,
         )
-        val sealedSecret = if (cleaned.networkSecret.isNotEmpty()) {
-            runCatching { secretVault.sealText(cleaned.networkSecret) }.getOrDefault("")
-        } else ""
-        prefs.edit()
-            .putString(KEY_NETWORK_NAME, cleaned.networkName)
-            .putString(KEY_PEERS, cleaned.peers.joinToString(","))
-            .putString(KEY_IPV4, cleaned.ipv4)
-            .putString(KEY_NETWORK_SECRET_SEALED, sealedSecret)
-            .apply()
+        if (!cleaned.isConfigured || cleaned.usesPublicSecret || !persist(cleaned)) return false
         _config.value = cleaned
 
         if (startIfEnabled) {
@@ -219,6 +266,7 @@ class EasyTierManager(
         } else if (enabled && process != null) {
             restartProcess()
         }
+        return true
     }
 
     @Synchronized
@@ -230,6 +278,7 @@ class EasyTierManager(
             .remove(KEY_PEERS)
             .remove(KEY_IPV4)
             .remove(KEY_NETWORK_SECRET_SEALED)
+            .remove(KEY_PUBLIC_SECRET_REPLACED)
             .apply()
         _config.value = EasyTierConfig()
         stop()
@@ -252,7 +301,17 @@ class EasyTierManager(
             return
         }
         if (!enabled || process?.isAlive == true) return
+        // The Keystore can fail for a moment, for example right after boot.
+        if (_config.value.secretUnreadable) _config.value = readConfig()
         val cfg = _config.value
+        if (cfg.secretUnreadable) {
+            wanted = true // Lets maintainConnection read it again.
+            nextStartAt = SystemClock.elapsedRealtime() + RESTART_DELAY_MS
+            _state.value = EasyTierState(
+                EasyTierState.Status.ERROR, networkName = cfg.networkName, message = EasyTierState.SECRET_UNREADABLE,
+            )
+            return
+        }
         if (!cfg.isConfigured) {
             _state.value = EasyTierState(EasyTierState.Status.OFF)
             return
@@ -321,7 +380,8 @@ class EasyTierManager(
 
     @Synchronized
     internal fun maintainConnection(localServer: String = "127.0.0.1:47820") {
-        if (wanted && enabled && _config.value.isConfigured && process?.isAlive != true &&
+        val cfg = _config.value
+        if (wanted && enabled && (cfg.isConfigured || cfg.secretUnreadable) && process?.isAlive != true &&
             SystemClock.elapsedRealtime() >= nextStartAt
         ) {
             start(localServer)
@@ -456,6 +516,7 @@ class EasyTierManager(
         const val KEY_NETWORK_SECRET_SEALED = "easytier_network_secret_sealed"
         const val KEY_PEERS = "easytier_peers"
         const val KEY_IPV4 = "easytier_ipv4"
+        const val KEY_PUBLIC_SECRET_REPLACED = "easytier_public_secret_replaced"
         const val RESTART_DELAY_MS = 5_000L
         const val REBIND_COOLDOWN_MS = 5_000L
     }

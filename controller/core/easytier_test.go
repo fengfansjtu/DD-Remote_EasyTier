@@ -10,14 +10,18 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -88,6 +92,167 @@ func TestEasyTierSealedPersistence(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, easyTierFileName)); !os.IsNotExist(err) {
 		t.Fatalf("expected sealed file to be removed after Disconnect, got err=%v", err)
+	}
+}
+
+// fakeHelper is an easyTierNode whose helper is a shell script. Each start appends a line to the returned file.
+func fakeHelper(t *testing.T, body string) (*easyTierNode, func() int) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake helper is a shell script")
+	}
+	dir := t.TempDir()
+	helper, starts := filepath.Join(dir, "helper"), filepath.Join(dir, "starts")
+	script := "#!/bin/sh\necho s >> '" + starts + "'\n" + body
+	if err := os.WriteFile(helper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	node, err := newEasyTierNode(dir, helper, "dd-remote-ctl-test", make([]byte, 32), newHub("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(node.Stop)
+	return node, func() int {
+		data, _ := os.ReadFile(starts)
+		return bytes.Count(data, []byte("\n"))
+	}
+}
+
+const fakeHelperUp = `read init
+echo '{"type":"up","ips":["10.126.126.5"],"dialAddr":"127.0.0.1:1","online":true,"peers":[]}'
+while read line; do case "$line" in *stop*) exit 0;; esac; done
+`
+
+func eventually(t *testing.T, within time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(within); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting: %s", what)
+		}
+	}
+}
+
+func TestEasyTierConfigureReturnsWhenHelperDies(t *testing.T) {
+	node, _ := fakeHelper(t, "exit 1\n")
+	for i := 0; i < 50; i++ {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"})
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("Configure hung on attempt %d", i)
+		}
+	}
+}
+
+func TestEasyTierRestartsAfterExit(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "network-is-back")
+	node, starts := fakeHelper(t, "if [ ! -e '"+marker+"' ]; then read init; echo '{\"type\":\"error\",\"message\":\"no virtual IP\"}'; exit 1; fi\n"+fakeHelperUp)
+	if err := node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "an automatic retry", func() bool { return starts() >= 2 })
+	eventually(t, 5*time.Second, "the retry to fail", func() bool {
+		node.mu.Lock()
+		defer node.mu.Unlock()
+		return node.cmd == nil && node.retry != nil
+	})
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The next retry is four seconds away. A network change must not wait for it.
+	before := time.Now()
+	node.Refresh(context.Background())
+	eventually(t, 3*time.Second, "the helper to come up", node.IsRunning)
+	if waited := time.Since(before); waited > 2*time.Second {
+		t.Fatalf("Refresh waited %v for the scheduled retry", waited)
+	}
+}
+
+func TestEasyTierNoRestartAfterDisconnectOrStop(t *testing.T) {
+	for name, end := range map[string]func(*easyTierNode){
+		"disconnect": func(n *easyTierNode) { _ = n.Disconnect() },
+		"stop":       (*easyTierNode).Stop,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			node, starts := fakeHelper(t, "exit 1\n")
+			_ = node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"})
+			end(node)
+			want := starts()
+			time.Sleep(easyTierRetryMin + 500*time.Millisecond)
+			node.Refresh(context.Background())
+			if got := starts(); got != want {
+				t.Fatalf("helper started %d more times", got-want)
+			}
+		})
+	}
+}
+
+func TestEasyTierConcurrentConfigureLeavesNoOrphans(t *testing.T) {
+	ended := filepath.Join(t.TempDir(), "ended")
+	node, starts := fakeHelper(t, `read init
+while read line; do case "$line" in *stop*) break;; esac; done
+echo e >> '`+ended+`'
+`)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Go(func() { _ = node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"}) })
+	}
+	wg.Wait()
+	node.Stop()
+	data, _ := os.ReadFile(ended)
+	if got, want := bytes.Count(data, []byte("\n")), starts(); got != want || want != 8 {
+		t.Fatalf("%d of %d helpers ended", got, want)
+	}
+}
+
+func TestEasyTierRetiresPublicSecret(t *testing.T) {
+	node, starts := fakeHelper(t, fakeHelperUp)
+	if err := node.Configure(EasyTierConfig{NetworkName: "any", NetworkSecret: " " + publicEasyTierSecret + " "}); !errors.Is(err, errPublicEasyTierSecret) {
+		t.Fatalf("Configure accepted the public secret: %v", err)
+	}
+	if easyTierConfigStatus(errPublicEasyTierSecret) != http.StatusGone {
+		t.Fatal("the pages cannot tell the public secret apart")
+	}
+
+	// What 0.4.1-easytier saved on every device that kept the defaults.
+	node.record = sealedEasyTierRecord{
+		Config:       EasyTierConfig{NetworkName: publicEasyTierSecret, NetworkSecret: publicEasyTierSecret, Peers: defaultEasyTierPeers},
+		LastIP:       "10.126.126.5",
+		KnownPeerIPs: []string{"10.126.126.2"},
+	}
+	if err := node.saveRecordLocked(); err != nil {
+		t.Fatal(err)
+	}
+	reload := func() *easyTierNode {
+		n, err := newEasyTierNode(node.dir, node.helperPath, node.hostname, make([]byte, 32), newHub("test"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(n.Stop)
+		return n
+	}
+	for range 2 { // The notice survives a restart.
+		next := reload()
+		next.Start()
+		if next.IsConfigured() || next.OwnsIP(netip.MustParseAddr("10.126.126.2")) || starts() != 0 {
+			t.Fatal("still on the public network")
+		}
+		if next.hub.state["state"] != "unconfigured" || next.hub.state["notice"] != "public_secret_retired" {
+			t.Fatalf("unexpected state: %v", next.hub.state)
+		}
+	}
+	next := reload()
+	if err := next.Configure(EasyTierConfig{NetworkName: "mine", NetworkSecret: "private"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 3*time.Second, "the new network", next.IsRunning)
+	if reload().record.PublicSecretRetired {
+		t.Fatal("the notice outlived the new network")
 	}
 }
 
