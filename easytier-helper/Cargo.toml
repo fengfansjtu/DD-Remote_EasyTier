@@ -28,7 +28,7 @@ tokio = { version = "1.43", features = [
     "time",
 ] }
 toml = "1.1"
-easytier = { git = "https://github.com/EasyTier/EasyTier.git", tag = "v2.7.1", default-features = false, features = [
+easytier = { git = "https://github.com/EasyTier/EasyTier.git", tag = "v2.7.2", default-features = false, features = [
     "websocket",
     "ffi-dataplane",
     "quic",
@@ -40,7 +40,7 @@ easytier = { git = "https://github.com/EasyTier/EasyTier.git", tag = "v2.7.1", d
     "aes-gcm",
     "zstd",
 ] }
-easytier-core = { git = "https://github.com/EasyTier/EasyTier.git", tag = "v2.7.1", default-features = false, features = [
+easytier-core = { git = "https://github.com/EasyTier/EasyTier.git", tag = "v2.7.2", default-features = false, features = [
     "proxy-smoltcp-stack",
     "dhcp-ipv4",
     "aes-gcm",

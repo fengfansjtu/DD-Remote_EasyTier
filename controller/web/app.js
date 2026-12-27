@@ -65,7 +65,7 @@
       inputScreenUnavailable: '虚拟屏幕暂时无法操作。请稍等片刻再试。',
       inputAppUnavailable: '当前应用还不能接收远程输入。请等应用打开，或在 Android 设备上检查允许远控的应用。',
       inputIgnored: '虚拟屏幕没有接收这次输入。请等画面更新后再试。',
-      inputDenied: 'Android 系统拒绝了远程输入。请在被控端「开发者选项」开启允许模拟输入的开关（如「USB 调试（安全设置）」「禁止权限监控」或「USB 模拟点击」），再重启无线调试或 Shizuku，或到 DD远程 › 授权方式查看详情。',
+      inputDenied: 'Android 系统拒绝了远程输入。请检查「开发者选项」中的模拟输入权限。若没有此项，请在被控端的 DD远程「授权方式」查看详情。',
       linkPicture: '已连接 Android 设备，正在恢复画面', linkPictureHelp: '设备仍在线，DD远程 会继续尝试接收画面。',
       linkFailed: '连不上这台 Android 设备', linkFailedWhy: '请确认 Android 设备已联网、首页的远程控制已开启。DD远程 会继续在后台重试。',
       linkAttempt: n => n > 1 ? `第 ${n} 次尝试` : '',
@@ -88,7 +88,12 @@
       deskIntroTitle: '这是 DD远程 的应用桌面', deskIntroApps: '这里只列出 Android 设备上允许远控的应用',
       deskIntroPrivate: '点开的应用在独立的虚拟屏幕上运行，不会出现在 Android 设备的屏幕上', deskIntroOk: '开始使用', deskIntroNever: '不再提醒',
       advancedSecurity: '安全校验', advancedPairing: '配对管理',
-      routeLan: '同一 Wi‑Fi', routeP2p: '互联网直连',
+      routeLan: '局域网直连', routeP2p: '互联网直连',
+      videoPath: '画面线路', inputPath: '操作线路',
+      soundCaptureError: '被控端暂时无法采集声音，正在重试。',
+      soundPlaybackError: '声音播放失败，请点击画面重试。',
+      soundUnsupported: '当前浏览器不支持声音播放。',
+      soundSuspended: '点击画面即可播放声音。',
       language: '语言', auto: '跟随系统', rotate: '旋转', native: '原机', nativeNote: '原机分辨率，与 Android 设备屏幕一致。',
       sizeFailed: '这个分辨率设置失败，请换一个。', sizeNote: '改变分辨率不会关闭已打开的应用。',
       leakWarning: '注意：检测到有窗口可能出现在 Android 设备的实体屏幕上，请核查，或立即停止远程控制。',
@@ -167,7 +172,7 @@
       inputScreenUnavailable: 'The virtual screen is temporarily unavailable for input. Try again in a moment.',
       inputAppUnavailable: 'The current app cannot receive remote input yet. Wait for it to open or check the list of allowed apps on the Android device.',
       inputIgnored: 'The virtual screen did not accept this input. Wait for the picture to update and try again.',
-      inputDenied: 'Android blocked remote input. In Developer options on the Android device, enable the simulated input / security debugging toggle (or disable permission monitoring), then restart Wireless debugging or Shizuku, or check DD-Remote › Authorization.',
+      inputDenied: 'Android blocked remote input. Check Developer options for simulated input. If unavailable, open Authorization in DD-Remote on the Android device.',
       linkPicture: 'Android device connected, recovering the picture', linkPictureHelp: 'The device is online. DD-Remote will keep trying to receive the picture.',
       linkFailed: "Can't reach this Android device", linkFailedWhy: 'Check that the Android device is online and Remote is turned on in its Home screen. DD-Remote keeps trying in the background.',
       linkAttempt: n => n > 1 ? `Attempt ${n}` : '',
@@ -190,7 +195,12 @@
       deskIntroTitle: 'Your DD-Remote app desktop', deskIntroApps: 'Only the apps allowed on the Android device appear here',
       deskIntroPrivate: "Apps you open run on their own virtual screen and never show on the Android device's own screen", deskIntroOk: 'Get started', deskIntroNever: "Don't show again",
       advancedSecurity: 'Security', advancedPairing: 'Pairing',
-      routeLan: 'Same Wi‑Fi', routeP2p: 'Internet direct',
+      routeLan: 'LAN direct', routeP2p: 'Internet direct',
+      videoPath: 'Video route', inputPath: 'Input route',
+      soundCaptureError: 'The Android device could not capture sound. Retrying.',
+      soundPlaybackError: 'Sound playback failed. Tap the screen to retry.',
+      soundUnsupported: 'This browser does not support sound playback.',
+      soundSuspended: 'Tap the screen to play sound.',
       language: 'Language', auto: 'Follow system', rotate: 'Rotate', native: 'Native', nativeNote: "Native: the Android device's own screen size.",
       sizeFailed: 'That size could not be set. Try another.', sizeNote: 'Changing the size keeps your open apps.',
       leakWarning: "Alert: an app window may have appeared on the Android device's physical screen. Check it or stop remote control.",
@@ -422,6 +432,7 @@
     if (typeof updateSizeControls === 'function') updateSizeControls();
     if (typeof renderDevices === 'function') renderDevices();
     if (typeof showStats === 'function') showStats();
+    updateSoundNotice();
     if (typeof showDeviceState === 'function') showDeviceState();
     if (typeof showLink === 'function') showLink();
     if (typeof renderCustomWallpapers === 'function') renderCustomWallpapers();
@@ -573,7 +584,7 @@
     statusPill.classList.toggle('good', isGood);
     statusPill.classList.toggle('fair', !isPoor && isWarn && connOnline);
     statusPill.classList.toggle('poor', isPoor);
-    const route = videoRoute();
+    const route = routeLabel(videoTransport);
     const shortRoute = route === '–' ? '' : route.split(' · ')[0];
     const rttEl = $('nav-rtt');
     if (rttEl) {
@@ -882,15 +893,15 @@
     showStats();
   }
 
-  function videoRoute() {
-    if (!videoTransport) return '–';
+  function routeLabel(transport) {
+    if (!transport) return '–';
     // Both peers use STUN only. Video received on the data channel travels directly over ICE.
-    if (videoTransport === 'rtc') return rtc?.path === 'lan' ? words.routeLan : rtc?.path === 'p2p' ? words.routeP2p : words.routeRtc;
+    if (transport === 'rtc') return rtc?.path === 'lan' ? words.routeLan : rtc?.path === 'p2p' ? words.routeP2p : words.routeRtc;
     if (inApp) {
       const phone = devices.find(p => p.ip === currentIp);
-      return tailnetRoutes[phone?.route] || words.routeTunnel;
+      return tailnetRoutes[phone?.route] || (iceServers.length ? words.routeTunnel : words.routeWs);
     }
-    return videoTransport === 'ws' ? words.routeWs : words.routeHttp;
+    return transport === 'ws' ? words.routeWs : words.routeHttp;
   }
 
   function connectionStability() {
@@ -916,8 +927,13 @@
     $('st-rate').textContent = streamKbps ? `${(streamKbps / 1000).toFixed(1)} Mbps` : '–';
     const activeW = canvas.width, activeH = canvas.height;
     $('st-stream').textContent = videoTransport && activeW && activeH ? `${activeW} × ${activeH}` : '–';
-    const route = videoRoute();
+    const route = routeLabel(videoTransport);
     $('st-route').textContent = route;
+    const input = rtcControl() ? 'rtc' : live() ? 'ws' : null;
+    const split = videoTransport && input && routeLabel(input) !== route;
+    $('st-route-title').textContent = split ? words.videoPath : words.stRoute;
+    $('input-route').hidden = !split;
+    $('st-input-route').textContent = split ? routeLabel(input) : '';
     renderConnPill();
     $('conn-card')?.classList.toggle('live', connOnline && linkKind === null);
     updateStatusPill();
@@ -1489,9 +1505,12 @@
 
   // ---- transport: WebRTC data channels when they come up, the WebSocket otherwise.
   // The data channel gives a lost packet a short chance to recover and drops it past its deadline.
-  const RTC_SIGNAL_TIMEOUT_MS = 12000, RTC_ICE_TIMEOUT_MS = 30000, RTC_RETRY_MS = 1800;
+  const RTC_SIGNAL_TIMEOUT_MS = 12000, RTC_ICE_TIMEOUT_MS = 30000;
+  const RTC_RETRY_BASE_MS = 2000, RTC_RETRY_MAX_MS = 30000;
   const RTC_CONTROL_TIMEOUT_MS = 4000, RTC_CONTROL_BUFFER_LIMIT = 32 * 1024;
-  const RTC_DISCONNECT_GRACE_MS = 750, RTC_PATH_PROBE_MS = 1200;
+  const RTC_DISCONNECT_GRACE_MS = 2500, RTC_PATH_PROBE_MS = 1200;
+  const MAX_UNSENT_ICE = 64;
+  let rtcFailCount = 0;
   let lastRtcAt = 0;
   let rtc = null, rtcId = 0, rtcRetry = 0;
   const frames = new Map(); // frameId -> chunks
@@ -1630,8 +1649,24 @@
   }
 
   function sendRtcSignal(attempt, type, fields = {}) {
-    if (ws !== attempt.socket || !live()) return false;
-    try { ws.send(JSON.stringify({ type, rtcId: attempt.id, ...fields })); return true; } catch (_) { return false; }
+    if (ws !== attempt.socket || !live()) {
+      if (type === 'rtc_ice' && attempt.unsentIce && attempt.unsentIce.length < MAX_UNSENT_ICE) {
+        attempt.unsentIce.push(fields);
+      }
+      return false;
+    }
+    try { ws.send(JSON.stringify({ type, rtcId: attempt.id, ...fields })); return true; } catch (_) {
+      if (type === 'rtc_ice' && attempt.unsentIce && attempt.unsentIce.length < MAX_UNSENT_ICE) {
+        attempt.unsentIce.push(fields);
+      }
+      return false;
+    }
+  }
+
+  function flushUnsentIce(attempt) {
+    if (!attempt?.unsentIce?.length || ws !== attempt.socket || !live()) return;
+    const queued = attempt.unsentIce.splice(0, attempt.unsentIce.length);
+    for (const ice of queued) sendRtcSignal(attempt, 'rtc_ice', ice);
   }
 
   function flushLocalIce(attempt) {
@@ -1645,16 +1680,20 @@
     attempt.remoteIce.length = 0;
   }
 
-  // Which way the data channels go: both ends on host addresses in private ranges is the local network,
-  // anything else (server-reflexive, peer-reflexive or public host addresses) is a direct path over the Internet.
+  // A peer-reflexive candidate can still be a LAN address. A hidden address
+  // or a public IPv6 host address alone cannot establish an Internet hop.
   const PRIVATE_ADDRESS = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i;
-  function candidateIsLocal(candidate) {
-    if (!candidate || candidate.candidateType !== 'host') return false;
-    const address = candidate.address || candidate.ip || '';
-    return !address || address.endsWith('.local') || PRIVATE_ADDRESS.test(address);
+  function candidateScope(candidate) {
+    const address = (candidate?.address || candidate?.ip || '').replace(/^::ffff:/i, '');
+    if (!address || !candidate.candidateType || candidate.candidateType === 'relay') return '';
+    if (PRIVATE_ADDRESS.test(address) || /\.local\.?$/i.test(address)) return 'lan';
+    if (candidate.candidateType === 'srflx' || candidate.candidateType === 'prflx') return 'public';
+    return '';
   }
   async function detectRtcPath(attempt) {
     if (!attempt?.pc?.getStats) return;
+    const check = attempt.pathCheck = (attempt.pathCheck || 0) + 1;
+    attempt.pathCheckedAt = performance.now();
     try {
       const stats = await attempt.pc.getStats();
       let pair = null;
@@ -1664,14 +1703,21 @@
       if (!pair) stats.forEach(report => {
         if (!pair && report.type === 'candidate-pair' && report.state === 'succeeded' && (report.selected || report.nominated)) pair = report;
       });
-      if (!pair || rtc !== attempt) return;
-      const local = stats.get(pair.localCandidateId), remote = stats.get(pair.remoteCandidateId);
-      const path = candidateIsLocal(local) && candidateIsLocal(remote) ? 'lan' : 'p2p';
+      if (rtc !== attempt || check !== attempt.pathCheck) return;
+      const local = candidateScope(pair && stats.get(pair.localCandidateId));
+      const remote = candidateScope(pair && stats.get(pair.remoteCandidateId));
+      const path = local === 'lan' && remote === 'lan' ? 'lan'
+        : iceServers.length && (remote === 'public' || local === 'public') ? 'p2p' : '';
       if (attempt.path !== path) {
         attempt.path = path;
         showStats();
       }
-    } catch (_) { /* Stats are only for the label. */ }
+    } catch (_) {
+      if (rtc === attempt && check === attempt.pathCheck && attempt.path) {
+        attempt.path = '';
+        showStats();
+      }
+    }
   }
 
   // An ICE restart keeps the data channels and finds a new path after the network changes, instead of starting over.
@@ -1742,13 +1788,13 @@
 
   function beginRtc() {
     if (!live() || rtc || typeof RTCPeerConnection !== 'function') return;
-    const attempt = { id: ++rtcId, socket: ws, localIce: [], remoteIce: [] };
+    const attempt = { id: ++rtcId, socket: ws, localIce: [], remoteIce: [], unsentIce: [] };
     rtc = attempt;
     attempt.timeout = setTimeout(() => retryRtc(attempt, 'SDP exchange timed out'), RTC_SIGNAL_TIMEOUT_MS);
     startRtc(attempt);
   }
 
-  function retryRtc(attempt, reason, delay = RTC_RETRY_MS) {
+  function retryRtc(attempt, reason, delay) {
     if (rtc !== attempt) return;
     if (attempt) {
       console.debug('WebRTC retry:', reason);
@@ -1759,7 +1805,9 @@
     if (!live()) return;
     if (attempt?.authed && preferH264) requestKeyFrame();
     updateQuality();
-    rtcRetry = setTimeout(() => { if (ws === socket) beginRtc(); }, delay);
+    const wait = delay !== undefined ? delay : Math.min(RTC_RETRY_MAX_MS, RTC_RETRY_BASE_MS * (2 ** Math.min(rtcFailCount, 4)));
+    if (delay === undefined) rtcFailCount++;
+    rtcRetry = setTimeout(() => { if (ws === socket) beginRtc(); }, wait);
   }
 
   function refreshRtcReady(attempt) {
@@ -1771,6 +1819,7 @@
     attempt.disconnectedTimer = null;
     if (attempt.ready) return;
     attempt.ready = true;
+    rtcFailCount = 0;
     lastRtcAt = performance.now();
     clearTimeout(attempt.timeout);
     if (temporaryJpeg) {
@@ -1785,7 +1834,7 @@
 
   async function startRtc(attempt) {
     try {
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 2 });
       attempt.pc = pc;
       const ctl = attempt.ctl = pc.createDataChannel('ctl');
       const video = attempt.video = pc.createDataChannel('video', { ordered: false, maxPacketLifeTime: 220 });
@@ -1837,8 +1886,9 @@
         else if (state === 'failed') suspendRtc(attempt);
         else if (state === 'disconnected') waitForRtcRecovery(attempt);
         else if (state === 'connected' || state === 'completed') {
+          const alreadyReady = attempt.ready;
           refreshRtcReady(attempt);
-          if (attempt.ready) detectRtcPath(attempt);
+          if (alreadyReady) detectRtcPath(attempt);
         }
       };
       pc.onconnectionstatechange = () => {
@@ -1906,7 +1956,7 @@
     fallBackDirectVideo(attempt);
     const restarting = attempt.restarting || attempt.remoteSet;
     if (restarting) restartRtcIce(attempt);
-    attempt.disconnectedTimer = setTimeout(() => retryRtc(attempt, 'ICE disconnected', 300), restarting ? 6500 : 2200);
+    attempt.disconnectedTimer = setTimeout(() => retryRtc(attempt, 'ICE disconnected'), restarting ? 6500 : 2200);
   }
 
   function pathChanged(networkChanged = false) {
@@ -2107,7 +2157,7 @@
   }
 
   // Measure control and direct paths separately: old video packets cannot keep a dead control link alive.
-  const CONTROL_TIMEOUT_MS = 8500, SIGNAL_TIMEOUT_MS = 15000, CONNECT_TIMEOUT_MS = 9000, HANDOVER_PROBE_MS = 2500;
+  const CONTROL_TIMEOUT_MS = 8500, RELAY_CONTROL_TIMEOUT_MS = 14000, SIGNAL_TIMEOUT_MS = 15000, CONNECT_TIMEOUT_MS = 19000, VIDEO_CONNECT_TIMEOUT_MS = 10000, HANDOVER_PROBE_MS = 2500;
   const VIDEO_QUIET_MS = 6000, VIDEO_KEYFRAME_TIMEOUT_MS = 4500;
   let lastControlAt = 0, connectTimer = null, connectingSince = 0;
   let handoverTimer = null, handoverPingAt = 0;
@@ -2148,8 +2198,12 @@
   function probeLinks() {
     if (!live() && !rtc?.ready) return;
     const now = performance.now();
+    // The selected pair can change without a new ICE connection-state event.
+    if (rtc?.ready && !document.hidden && now - rtc.pathCheckedAt >= 6000) detectRtcPath(rtc);
     if (!engineRecovering && rtc?.ready && now - lastRtcAt > 5800) suspendRtc(rtc);
-    const timeout = rtcControl() ? SIGNAL_TIMEOUT_MS : CONTROL_TIMEOUT_MS;
+    const phone = devices.find(p => p.ip === currentIp);
+    const tailcatRelayed = phone?.route === 'accountless' && phone.tailcatPath !== 'direct';
+    const timeout = rtcControl() ? SIGNAL_TIMEOUT_MS : tailcatRelayed ? RELAY_CONTROL_TIMEOUT_MS : CONTROL_TIMEOUT_MS;
     if (live() && now - lastControlAt > timeout) { relink(); return; }
     const ping = JSON.stringify({ type: 'ping', t: now });
     if (live()) ws.send(ping);
@@ -2312,7 +2366,7 @@
     const socket = openSocket('/ws/video');
     mediaWs = socket;
     socket.binaryType = 'arraybuffer';
-    mediaConnectTimer = setTimeout(() => mediaSocketLost(socket), CONNECT_TIMEOUT_MS);
+    mediaConnectTimer = setTimeout(() => mediaSocketLost(socket), VIDEO_CONNECT_TIMEOUT_MS);
     socket.onopen = () => {
       if (mediaWs !== socket || !live()) return;
       lastMediaAt = performance.now();
@@ -2382,12 +2436,19 @@
         const resumed = resumeSession === msg.session;
         if (resumed) {
           if (rtc && !rtc.ready && !rtc.remoteSet && !rtc.restarting) closeRtc();
-          if (rtc) rtc.socket = socket;
+          if (rtc) {
+            rtc.socket = socket;
+            flushUnsentIce(rtc);
+          }
           if (msg.mediaRebind) closeVideoSocket();
         } else if (resumeSession) {
+          rtcFailCount = 0;
           closeRtc();
           closeVideoSocket();
           resetDecoder();
+          // A replacement engine numbers its streams from scratch. Only a true resume
+          // can reuse the old decoder and its duplicate/reordering checks.
+          resetAudioStream();
           setVideoTransport(null);
         }
         sessionId = msg.session;
@@ -3156,15 +3217,15 @@
     if (!attempt.videoRtt) attempt.videoRtt = [];
     const samples = attempt.videoRtt;
     samples.push(sample);
-    if (samples.length > 6) samples.shift();
+    if (samples.length > 12) samples.shift();
     const floor = attempt.videoRttFloor ?? Math.min(...samples);
-    // A consistently high RTT may just be distance. Repeated spikes above this path's recent floor indicate
-    // queueing or instability, even when the encoder's send queue and ICE connection still look healthy.
-    const spikes = samples.filter(rtt => rtt >= Math.max(125, floor + 80, floor * 1.5)).length;
+    // Repeated spikes above the path's recent floor—or sustained high RTT (180ms+)—indicate queueing or jitter.
+    const spikeThreshold = Math.max(125, floor + 80, floor * 1.5);
+    const spikes = samples.filter(rtt => rtt >= spikeThreshold || (floor >= 160 && rtt >= 180)).length;
     const previous = attempt.videoLimit;
     let next = previous;
     if (spikes >= 2) next = Math.min(3, (previous || 0) + 1);
-    else if (previous && samples.length === 6 && spikes === 0) next = previous - 1;
+    else if (previous && samples.length === 12 && spikes === 0) next = previous - 1;
     if (next === previous) return;
     attempt.videoLimit = next;
     attempt.videoRttFloor = next ? floor : undefined;
@@ -3180,9 +3241,9 @@
     const limitDirect = preferH264 ? rtc?.videoLimit : undefined;
     let maxFps = 60, maxKbps = 0;
     if (relay) { maxFps = 15; maxKbps = 1000; }
-    else if (limitDirect === 1) { maxFps = 45; maxKbps = 3500; }
-    else if (limitDirect === 2) { maxFps = 30; maxKbps = 1800; }
-    else if (limitDirect === 3) { maxFps = 15; maxKbps = 800; }
+    else if (limitDirect === 1) { maxFps = 30; maxKbps = 2000; }
+    else if (limitDirect === 2) { maxFps = 20; maxKbps = 1000; }
+    else if (limitDirect === 3) { maxFps = 15; maxKbps = 600; }
     const text = JSON.stringify({
       // Adjust the direct stream in place. Changing the preset scale would restart the encoder.
       type: 'quality', preset: qualityPreset,
@@ -3973,6 +4034,7 @@
     cancelActivePointers();
     imeInput.blur();
     if (nativeKeyboard) tellHost({ type: 'native_keyboard', show: false });
+    flushSoundOutput();
     suspendSoundOutput();
     $('screen-lock-name').textContent = phoneName ? withModel(phoneName, phoneModel) : words.thisPhoneTitle;
     $('screen-lock-error').textContent = '';
@@ -3993,6 +4055,8 @@
     if (!ok) { $('screen-lock-error').textContent = words.unlockFailed; return; }
     screenLocked = false;
     screenLock.hidden = true;
+    // A session authenticated while locked hasn't subscribed to audio yet.
+    requestSound();
     pathChanged();
     updateStatusBar();
     $('screen')?.focus({ preventScroll: true });
@@ -4435,7 +4499,7 @@
   // volume keys set how loud it is, as they would for any app.
   let soundCodec = '';
   let soundCtx = null, soundNode = null, soundGraph = null, soundDecoder = null, soundDecoderStream = -1;
-  let soundStarted = false, soundOutputFailed = false;
+  let soundStarted = false, soundOutputFailed = false, soundCaptureFailed = false;
   let lastSoundStream = -1, lastSoundSeq = -1;
 
   async function pickSoundCodec() {
@@ -4458,8 +4522,9 @@
   // Keep the remote route active when the user mutes playback on this controller.
   async function requestSound() {
     if (!canPlaySound()) { reportSoundOutputFailure(); return; }
+    const session = sessionId;
     const codec = await pickSoundCodec();
-    if (!live()) return;
+    if (session !== sessionId || screenLocked || engineRecovering || (!live() && !rtc?.ready)) return;
     out.send(JSON.stringify({ type: 'audio', enabled: true, codec }));
     ensureSoundGraph(false);
   }
@@ -4470,20 +4535,29 @@
       reportSoundOutputFailure();
       return null;
     }
-    if (!soundCtx) {
+    if (!soundCtx || soundCtx.state === 'closed') {
       try {
         const ctx = new Ctor({ latencyHint: 'interactive' });
         if (!ctx.audioWorklet) { ctx.close(); throw new Error('AudioWorklet unavailable'); }
         soundCtx = ctx;
+        soundNode = soundGraph = null;
         soundStarted = ctx.state === 'running';
-        ctx.onstatechange = () => { if (ctx.state === 'running') soundStarted = true; };
+        ctx.onstatechange = () => {
+          if (soundCtx !== ctx) return;
+          if (ctx.state === 'running') {
+            soundStarted = true;
+            if (soundNode) soundOutputFailed = false;
+          }
+          updateSoundNotice();
+        };
       } catch (error) {
         reportSoundOutputFailure(error);
         return null;
       }
     }
     if ((fromGesture || soundStarted) && (soundCtx.state === 'suspended' || soundCtx.state === 'interrupted')) {
-      soundCtx.resume().catch(error => console.debug('Could not resume sound:', error));
+      const ctx = soundCtx;
+      ctx.resume().catch(error => { if (ctx === soundCtx) reportSoundOutputFailure(error); });
     }
     if (soundNode || soundGraph) return soundGraph;
     const ctx = soundCtx;
@@ -4491,10 +4565,18 @@
       if (soundCtx !== ctx) return null;
       const node = new AudioWorkletNode(ctx, 'dd-audio-player', { outputChannelCount: [2] });
       node.connect(ctx.destination);
+      node.onprocessorerror = () => {
+        if (node !== soundNode) return;
+        node.disconnect();
+        soundNode = soundGraph = null;
+        reportSoundOutputFailure();
+      };
       soundNode = node;
       soundOutputFailed = false;
+      updateSoundNotice();
       return node;
     }).catch(error => {
+      if (ctx !== soundCtx) return null;
       soundGraph = null;
       reportSoundOutputFailure(error);
       return null;
@@ -4503,9 +4585,23 @@
   }
 
   function reportSoundOutputFailure(error) {
-    if (soundOutputFailed) return;
     soundOutputFailed = true;
     if (error) console.debug('Sound unavailable:', error);
+    updateSoundNotice();
+  }
+
+  function updateSoundNotice() {
+    if (!sessionId || screenLocked || engineRecovering) return;
+    const next = soundOutputFailed ? (canPlaySound() ? words.soundPlaybackError : words.soundUnsupported)
+      : soundCaptureFailed ? words.soundCaptureError
+      : soundNode && soundCtx?.state !== 'running' ? words.soundSuspended : '';
+    const status = $('sound-notice');
+    if (next === status.textContent) return;
+    const note = $('text-error');
+    if (note.textContent === status.textContent) note.textContent = '';
+    status.hidden = !next;
+    status.textContent = next;
+    if (next && next !== words.soundUnsupported && !note.textContent) showNote(next);
   }
 
   // A mouse press or a completed touch can unlock playback.
@@ -4530,12 +4626,31 @@
     soundDecoderStream = -1;
   }
 
-  function resetAudioPlayback() {
+  function flushSoundOutput() {
     closeSoundDecoder();
+    try { soundNode?.port.postMessage({ type: 'flush' }); } catch (_) {}
+  }
+
+  function resetAudioStream() {
+    flushSoundOutput();
     lastSoundStream = -1;
     lastSoundSeq = -1;
-    try { soundNode?.port.postMessage({ type: 'flush' }); } catch (_) {}
+    soundCaptureFailed = false;
+    const status = $('sound-notice');
+    if ($('text-error').textContent === status.textContent) $('text-error').textContent = '';
+    status.textContent = '';
+    status.hidden = true;
+  }
+
+  function resetAudioPlayback() {
+    resetAudioStream();
     suspendSoundOutput();
+  }
+
+  function fallbackSound(dec) {
+    if (soundDecoder !== dec) return;
+    closeSoundDecoder();
+    if (soundCodec === 'opus') { soundCodec = 'adpcm'; requestSound(); }
   }
 
   function soundDecoderFor(streamId) {
@@ -4546,7 +4661,7 @@
       const dec = new AudioDecoder({
         output: data => {
           try {
-            if (!soundNode) return;
+            if (soundDecoder !== dec || !soundNode || screenLocked) return;
             const frames = data.numberOfFrames, ch = data.numberOfChannels;
             if (!frames || !ch) return;
             const left = new Float32Array(frames), right = new Float32Array(frames);
@@ -4585,14 +4700,15 @@
               }
             }
             soundNode.port.postMessage({ type: 'pcm', left, right, sampleRate: data.sampleRate || 48000 }, [left.buffer, right.buffer]);
+          } catch (_) {
+            fallbackSound(dec);
           } finally {
             data.close();
           }
         },
         error: () => {
           // This engine cannot play Opus after all: ask for the simpler codec.
-          closeSoundDecoder();
-          if (soundCodec === 'opus') { soundCodec = 'adpcm'; requestSound(); }
+          fallbackSound(dec);
         },
       });
       dec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 });
@@ -4607,15 +4723,13 @@
   }
 
   function handleAudioPacket(buffer) {
-    if (engineRecovering || buffer.byteLength <= 18) return;
+    if (engineRecovering || screenLocked || buffer.byteLength <= 18) return;
     const view = new DataView(buffer);
     if (view.getUint8(0) !== 0x03) return;
     const flags = view.getUint8(1), streamId = view.getUint32(2), seq = view.getUint32(6);
     const ptsUs = Number(view.getBigInt64(10));
     if (streamId < lastSoundStream || (streamId === lastSoundStream && seq <= lastSoundSeq)) return;
-    if (streamId > lastSoundStream) {
-      try { soundNode?.port.postMessage({ type: 'flush' }); } catch (_) {}
-    }
+    if (streamId > lastSoundStream) flushSoundOutput();
     lastSoundStream = streamId;
     lastSoundSeq = seq;
     if (!soundNode) return;
@@ -4627,11 +4741,12 @@
     }
     const dec = soundDecoderFor(streamId);
     if (!dec) return;
-    try { dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: ptsUs, data: payload })); } catch (_) { closeSoundDecoder(); }
+    try { dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: ptsUs, data: payload })); } catch (_) { fallbackSound(dec); }
   }
 
   function handleAudioState(msg) {
-    if (msg.error) console.debug('Android device sound unavailable:', msg.error);
+    soundCaptureFailed = !!msg.error;
+    updateSoundNotice();
   }
 
 

@@ -8,6 +8,22 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.1-easytier] - 2026-12-28
+
+- Synced all upstream DD-Remote 0.4.1 improvements and fixes: unified route recovery and virtual LAN (100.64.0.0/10 & VPN) pairing, rolling presence probes, healthy active route preservation, wider WebRTC disconnect grace period, throttled resync keyframes and steadier weak-network quality adaptation, screen-off session and Root/Shizuku standby recovery, virtual display and keyboard binding fixes, audio recovery after engine changes or session unlock, stale host key handle recovery with clearer password save errors, Android profile isolation for audio/sensitive-access logs, Windows locale ID lookup fix, and v1/v2/v3 APK signature verification.
+- Upgraded embedded userspace EasyTier helper (`easytier-helper`) from v2.7.1 to **v2.7.2** (stable): lower memory usage, staggered offline peer reconnect backoff, improved multi-interface QUIC/UDP reliability, proxy/QUIC resource leak fixes, and security hardening.
+- Preserved China default public nodes, side-by-side Android package IDs (`versionCode` 12), and `fengfansjtu/DD-Remote_EasyTier` in-app updates.
+
+## [0.4.1]
+
+- Faster, more reliable Tailcat pairing and cross-network connections: caches the relay list, races dual relay candidates with clearer stage timing, avoids wasted retries after network switches, and redacts IP addresses in diagnostic logs.
+- Stronger route recovery and steady weak-network video: preserves healthy active routes, unifies LAN/virtual LAN and Tailscale failover, widens the WebRTC disconnect grace period, throttles resync keyframes, and reduces quality oscillation.
+- Fixed screen-off session and Root/authorization standby recovery, virtual display and keyboard binding edge cases, and audio recovery after engine changes or session unlock.
+- Recovers stale host key handles with clearer password save errors, and isolates audio and sensitive-access reports by Android profile.
+- Fixed Windows locale ID lookup for input languages, and enabled v1/v2/v3 APK signature verification for Android release builds.
+
+When upgrading from 0.4.0, update both the host and controller apps. The iPhone and iPad package requires self-signing. Self-signed Windows and macOS installers may trigger system warnings, and the macOS package is not notarized by Apple.
+
 ## [0.4.0-easytier.1] - 2026-12-25
 
 - Fixed Root authorization failing with "failed to switch to Android shell identity" (`EPERM` on `setgroups`) on Enforcing SELinux devices (e.g. Magisk): `shell_launcher` now switches uid/gid/groups and drops capabilities before writing `u:r:shell:s0` to `/proc/self/attr/current` and setting `NO_NEW_PRIVS`.

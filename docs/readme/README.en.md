@@ -7,13 +7,13 @@
 
 # DD-Remote (EasyTier Edition)
 
-**A fork of [`ybblab/DD-Remote`](https://github.com/ybblab/DD-Remote) with the networking layer completely replaced by embedded userspace [EasyTier v2.7.1](https://github.com/EasyTier/EasyTier).**<br />
+**A fork of [`ybblab/DD-Remote`](https://github.com/ybblab/DD-Remote) with the networking layer completely replaced by embedded userspace [EasyTier v2.7.2](https://github.com/EasyTier/EasyTier).**<br />
 No Tailscale account · No root required · Leaves your VPN slot free · Installs side-by-side with official DD-Remote
 
 [Download Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) · [Upstream (ybblab/DD-Remote)](https://github.com/ybblab/DD-Remote)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square)](../../LICENSE)
-![Mesh](https://img.shields.io/badge/mesh-EasyTier_v2.7.1-0EA5E9?style=flat-square)
+![Mesh](https://img.shields.io/badge/mesh-EasyTier_v2.7.2-0EA5E9?style=flat-square)
 ![Host](https://img.shields.io/badge/host-Android_13%2B-22A06B?style=flat-square)
 ![Controller](https://img.shields.io/badge/controller-macOS_%C2%B7_Windows_%C2%B7_Linux_%C2%B7_Android_%C2%B7_iOS-16181D?style=flat-square)
 
@@ -31,7 +31,7 @@ This repository preserves the virtual display engine, hardware encoding, rootles
 
 | Aspect | Upstream (`ybblab/DD-Remote`) | This Fork (`DD-Remote_EasyTier`) |
 | --- | --- | --- |
-| **Mesh Layer** | Embedded Tailscale (`tsnet` / Tailcat) | Embedded **EasyTier v2.7.1** userspace helper (`easytier-helper`, `no_tun = true` + `smoltcp`) |
+| **Mesh Layer** | Embedded Tailscale (`tsnet` / Tailcat) | Embedded **EasyTier v2.7.2** userspace helper (`easytier-helper`, `no_tun = true` + `smoltcp`) |
 | **Account & Control Plane** | Requires Tailscale / Tailcat login | **Zero third-party accounts**: connect Host and Controller by sharing the same `Network Name` and `Network Secret` |
 | **Default Public Nodes** | Tailscale DERP / upstream defaults | Ships with **4 verified Mainland China EasyTier public nodes**, and supports custom / self-hosted nodes |
 | **Side-by-Side Android IDs** | `com.ybblab.ddremote` / `com.ybblab.ddremote.controller` | Isolated IDs `com.ybblab.ddremote.easytier` / `com.ybblab.ddremote.controller.easytier` — **coexists without overwriting official APKs** |
@@ -64,7 +64,7 @@ This repository preserves the virtual display engine, hardware encoding, rootles
 
 <p align="center"><img src="../../assets/images/network-paths.zh.svg" width="880" alt="Three network paths, from same-Wi-Fi and peer-to-peer connections to an encrypted relay" /></p>
 
-The Host runs the engine as Android’s shell user to create a virtual display, encode video in hardware, and inject input. For remote discovery and traversal, `easytier-helper` (Rust `easytier v2.7.1` using a userspace `smoltcp` stack without creating a TUN interface) bridges control and media traffic between peers with end-to-end encryption. See the [architecture guide](../en/remote.md).
+The Host runs the engine as Android’s shell user to create a virtual display, encode video in hardware, and inject input. For remote discovery and traversal, `easytier-helper` (Rust `easytier v2.7.2` using a userspace `smoltcp` stack without creating a TUN interface) bridges control and media traffic between peers with end-to-end encryption. See the [architecture guide](../en/remote.md).
 
 ## Security
 
@@ -110,7 +110,7 @@ See the [build guide](../en/build.md) for other platforms and tests.
 
 | Directory | Contents |
 | --- | --- |
-| `easytier-helper/` | Userspace EasyTier v2.7.1 mesh helper (shared by Host & Controller) |
+| `easytier-helper/` | Userspace EasyTier v2.7.2 mesh helper (shared by Host & Controller) |
 | `host/android/` | Host app, engine, virtual desktop, and EasyTier integration |
 | `controller/web/` | Control page shared by all Controllers |
 | `controller/core/` | Shared Go core (`easytier-helper` process orchestration & tests) |

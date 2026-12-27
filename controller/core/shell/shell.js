@@ -71,7 +71,7 @@
       accountlessTitle: 'EasyTier 跨网连接',
       accountlessRelayHint: '请确认被控端已开启 EasyTier 且两端能访问节点服务器。',
       pairCodeEntry: '输入配对码',
-      pairCode: '6 位配对码', pairCodeHint: '输入 Android 端「DD远程 › 添加设备」显示的 6 位配对码（非系统无线调试配对码）', pairManualIp: '手动输入 Android IP（可选，用于跨网段/虚拟局域网）', pairSubmit: '配对',
+      pairCode: '6 位配对码', pairCodeHint: '输入 Android 端「DD远程 › 添加设备」显示的 6 位配对码（非系统无线调试配对码）', pairIpInvalid: '请输入 Android 上显示的局域网或虚拟组网 IPv4 地址（包括 100.64–100.127 网段）。', pairManualIp: '手动输入 Android IP（含虚拟局域网）', pairSubmit: '配对',
       pairVerifyTitle: '核对设备', pairVerifyLabel: '安全校验码', pairChecking: '正在读取设备校验码…',
       pairVerifyHelp: '核对这组安全校验码是否和 Android 设备屏幕上显示的一致。',
       pairCodesMatch: '一致，配对', pairCodesDiffer: '返回重选',
@@ -228,7 +228,7 @@
       accountlessTitle: 'EasyTier mesh',
       accountlessRelayHint: 'Check that EasyTier is enabled on the Android device and both devices can reach the peer server.',
       pairCodeEntry: 'Enter pairing code',
-      pairCode: '6-digit pairing code', pairCodeHint: 'Enter the 6-digit code shown in DD-Remote › Add a device on Android (not Wireless debugging)', pairManualIp: 'Android IP address (optional, for routed/virtual LAN)', pairSubmit: 'Pair',
+      pairCode: '6-digit pairing code', pairCodeHint: 'Enter the 6-digit code shown in DD-Remote › Add a device on Android (not Wireless debugging)', pairIpInvalid: 'Enter the private or virtual LAN IPv4 address shown on Android (including 100.64–100.127).', pairManualIp: 'Android IP (optional, including virtual LAN)', pairSubmit: 'Pair',
       pairVerifyTitle: 'Verify device', pairVerifyLabel: 'Verification code', pairChecking: 'Reading the device verification code…',
       pairVerifyHelp: 'Check that this verification code matches the one shown on Android.',
       pairCodesMatch: 'Codes match, pair', pairCodesDiffer: 'Go back',
@@ -1184,10 +1184,10 @@
   }
 
   // ---- reaching an Android device: the core opens a tunnel, then its page loads in the frame and says hello.
-  const WARN_AFTER = 2, LOAD_MS = 15000;
+  const WARN_AFTER = 2, LOAD_MS = 22000, DIAL_HANDOVER_DEBOUNCE_MS = 1500;
   let current = null, currentOrigin = '', routeEndpoint = '', routeRequest = null, routeTimer = 0, dialTry = 1, dialTimer = 0, dialTick = 0, helloed = false;
   let routeNeedsRetry = false;
-  let dialGeneration = 0, dialRequest = null;
+  let dialGeneration = 0, dialRequest = null, lastDialAt = 0, networkRedialTimer = 0;
   const frame = $('phone-frame');
   let pendingTunnel = null;
   window.ddTunnelReady = port => {
@@ -1240,6 +1240,7 @@
       currentOrigin = '';
       routeEndpoint = ''; routeNeedsRetry = false; clearTimeout(routeTimer);
       clearTimeout(dialTimer);
+      clearTimeout(networkRedialTimer); networkRedialTimer = 0;
       clearInterval(dialTick);
       tellHost({ type: 'plain' });
       render();
@@ -1276,6 +1277,8 @@
     const generation = ++dialGeneration;
     dialRequest?.abort();
     const request = dialRequest = new AbortController();
+    lastDialAt = Date.now();
+    clearTimeout(networkRedialTimer); networkRedialTimer = 0;
     pendingTunnel = null;
     if (attempt === 1) remember('last-phone', p.ip);
     resetQuick();
@@ -1353,7 +1356,21 @@
     if (helloed) {
       postToFrame({ type: 'network_changed' });
       recoverRoute();
-    } else connect(current, dialTry + 1);
+      return;
+    }
+    // Avoid cancelling an in-flight /api/connect during rapid Wi-Fi/cellular flapping.
+    const elapsed = Date.now() - lastDialAt;
+    if (dialRequest && elapsed < DIAL_HANDOVER_DEBOUNCE_MS) {
+      if (!networkRedialTimer) {
+        const generation = dialGeneration;
+        networkRedialTimer = setTimeout(() => {
+          networkRedialTimer = 0;
+          if (generation === dialGeneration && current && !helloed && !currentOrigin) connect(current, dialTry + 1);
+        }, DIAL_HANDOVER_DEBOUNCE_MS - elapsed);
+      }
+      return;
+    }
+    connect(current, dialTry + 1);
   }
 
   function updatePhones(next) {
@@ -1534,7 +1551,7 @@
   let nativeDiscoveryTimer, lanCamera, lanScanTimer, lanGeneration = 0, lanPairing = false;
   let macQRRequest = null;
   let pairPane = 'choice', pairDiscoveryTimer = 0, pendingVerification = null, pairChannel = 'lan', selectedPairPhone = '';
-  let tailcatJob = '', tailcatPollTimer = 0, tailcatDeadline = 0, tailcatGeneration = 0;
+  let tailcatJob = '', tailcatPollTimer = 0, tailcatDeadline = 0, tailcatGeneration = 0, tailcatStartedAt = 0;
   let tailcatReturnPane = 'scan';
   const pairPages = {
     choice: 'pair-choice', scan: 'pair-scan-page', code: 'pair-code-page', account: 'pair-account-page',
@@ -1736,6 +1753,11 @@
       connecting: 'pairCatConnecting', expired: 'pairCatInvalid',
       mismatch: 'pairCatMismatch', failed: 'pairCatFailed',
     }[state.state] || 'pairCatFailed');
+    const detail = $('pair-cat-detail');
+    if (detail) {
+      detail.hidden = true;
+      detail.textContent = '';
+    }
   }
 
   async function startTailcatPairing(invitation, via) {
@@ -1763,16 +1785,19 @@
   const PRIVATE_IPV4 = /^(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
   function validManualIp(raw) {
     const ip = String(raw || '').trim();
-    if (!PRIVATE_IPV4.test(ip)) return '';
-    return ip.split('.').every(part => Number(part) <= 255) ? ip : '';
+    const parts = ip.split('.');
+    if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) return '';
+    const [a, b, c] = parts.map(Number);
+    const virtual = a === 100 && b >= 64 && b <= 127 && ip !== '100.100.100.100' &&
+      !(b === 115 && (c === 92 || c === 93));
+    return virtual || PRIVATE_IPV4.test(ip) ? ip : '';
   }
 
   function renderPairingPhones() {
     const local = phones.filter(p => p.discoverable && p.route === 'lan');
-    const discoveredTarget = local.length === 1 ? local[0].ip : local.some(p => p.ip === selectedPairPhone) ? selectedPairPhone : '';
-    const manualIpInput = $('pair-ip');
-    const manualIp = manualIpInput ? validManualIp(manualIpInput.value) : '';
-    const target = discoveredTarget || manualIp;
+    const typed = $('pair-ip').value.trim();
+    const discoveredTarget = typed ? '' : local.length === 1 ? local[0].ip : local.some(p => p.ip === selectedPairPhone) ? selectedPairPhone : '';
+    const target = discoveredTarget || validManualIp(typed);
     selectedPairPhone = discoveredTarget;
     const list = $('pair-device-list');
     $('pair-device-row').hidden = local.length <= 1;
@@ -1790,7 +1815,7 @@
           b.innerHTML = '<span class="text"><span class="t-body"></span><span class="t-small"></span></span><span class="check" aria-hidden="true"></span>';
           b.querySelector('.t-body').textContent = p.displayName || p.name;
           b.querySelector('.t-small').textContent = p.ip;
-          b.addEventListener('click', () => { selectedPairPhone = p.ip; renderPairingPhones(); });
+          b.addEventListener('click', () => { $('pair-ip').value = ''; pairStatus('pair-code-status'); selectedPairPhone = p.ip; renderPairingPhones(); });
           return b;
         }));
       }
@@ -1798,13 +1823,13 @@
       list.dataset.rendered = '';
       setChildren(list);
     }
-    $('pair-target-bar').hidden = local.length !== 1;
+    $('pair-target-bar').hidden = local.length !== 1 || Boolean(typed);
     if (local.length === 1) {
       $('pair-target-name').textContent = `${local[0].displayName || local[0].name} · ${local[0].ip}`;
     }
-    if (manualIpInput) manualIpInput.hidden = local.length > 0;
+    if (typed && !target) pairStatus('pair-code-status', 'pairIpInvalid', true);
     const searching = local.length === 0 && Boolean(pairDiscoveryTimer);
-    $('pair-discovery-box').hidden = local.length > 0;
+    $('pair-discovery-box').hidden = local.length > 0 || Boolean(typed);
     $('pair-discovery-spinner').hidden = !searching;
     $('pair-discovery-status').textContent = local.length ? '' : searching ? T.pairFinding : T.pairNoPhones;
     $('pair-rediscover').hidden = local.length > 0 || searching;

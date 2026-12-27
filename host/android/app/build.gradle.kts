@@ -16,7 +16,7 @@ android {
         minSdk = 33
         resourceConfigurations += listOf("en", "zh")
         targetSdk = 35
-        versionCode = 11
+        versionCode = 12
         // One version for every platform, kept in the repository's VERSION file.
         versionName = rootProject.file("../../VERSION").readText().trim()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -38,6 +38,7 @@ android {
             storePassword = System.getenv("DDREMOTE_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("DDREMOTE_KEY_ALIAS")
             keyPassword = System.getenv("DDREMOTE_KEY_PASSWORD")
+            enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
         }

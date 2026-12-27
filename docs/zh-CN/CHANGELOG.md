@@ -8,6 +8,22 @@
 DD远程 的重要变更记录在这里，以英文版为准。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.1-easytier] - 2026-12-28
+
+- 同步上游 DD-Remote `0.4.1` 全部改进与修复：统一多线路回退恢复与虚拟局域网（`100.64.0.0/10` 及 VPN）配对、滚动式在线探测、保护健康活跃线路、延长 WebRTC 直连断线宽限期并节流恢复关键帧以改善弱网画质抖动、修复熄屏会话与 Root/Shizuku 授权待机恢复、虚拟屏与输入法绑定边界、引擎切换/解锁后音频恢复、密钥句柄失效恢复与更明确的密码保存提示、Android 多用户（Profile）音频与权限记录隔离、Windows 输入语言区域 ID 解析，以及 Android 发布包 v1/v2/v3 签名与校验。
+- 将内置用户态 EasyTier 进程（`easytier-helper`）从 v2.7.1 升级至 **v2.7.2** 正式版：降低内存占用、优化离线节点指数退避重连、增强多网卡 QUIC/UDP 连接稳定性、修复代理与 QUIC 资源泄漏并包含多项安全加固。
+- 保留中国大陆默认公共节点、独立共存 Android 包名（`versionCode` 升至 12）与指向 `fengfansjtu/DD-Remote_EasyTier` 的应用内更新。
+
+## [0.4.1]
+
+- 加快并稳定 Tailcat 免登录配对与跨网连接：缓存中继节点列表，支持双中继候选竞速与阶段耗时提示，减少弱网及切网后的重试等待，并对诊断日志中的网络地址脱敏。
+- 强化多线路切换与弱网画质稳定性：保护健康活跃线路，统一局域网/虚拟局域网及 Tailscale 回退恢复；延长直连断线宽限期并缓冲突发关键帧，改善画质来回抖动。
+- 修复部分场景熄屏会话中断、Root/授权待机恢复、输入法与虚拟屏异常，以及音频在引擎切换或解锁后无法恢复的问题。
+- 改进被控端密钥句柄失效恢复与访问密码保存错误提示；隔离多用户（Profile）下的音频和权限访问记录。
+- 修复部分 Windows 环境下的输入语言区域 ID 解析问题；Android 发布包改为同时提供并校验 v1/v2/v3 签名。
+
+从 0.4.0 升级时，请同时更新被控端和控制端。iPhone 和 iPad 安装包需要自行签名。Windows 和 macOS 自签安装包可能触发系统警告，macOS 安装包未经 Apple 公证。
+
 ## [0.4.0-easytier.1] - 2026-12-25
 
 - 修复开启 Enforcing SELinux 的 Root 设备（如 Magisk）在更新 0.3.3/0.4.0 后提示「已取得 Root，但未能切换到 Android 的 shell 身份」的问题：调整 `shell_launcher` 顺序，先完成 `setgroups/setresgid/setresuid` 与清理 capabilities，再切换 SELinux 域至 `u:r:shell:s0` 并设置 `NO_NEW_PRIVS`。

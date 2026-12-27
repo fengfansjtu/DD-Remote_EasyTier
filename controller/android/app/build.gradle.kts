@@ -16,7 +16,7 @@ android {
         minSdk = 26
         resourceConfigurations += listOf("en", "zh")
         targetSdk = 35
-        versionCode = 11
+        versionCode = 12
         // One version for every platform, kept in the repository's VERSION file.
         versionName = File(repo, "VERSION").readText().trim()
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -31,6 +31,7 @@ android {
             storePassword = System.getenv("DDREMOTE_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("DDREMOTE_KEY_ALIAS")
             keyPassword = System.getenv("DDREMOTE_KEY_PASSWORD")
+            enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
         }

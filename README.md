@@ -7,13 +7,13 @@
 
 # DD远程（EasyTier 版）
 
-**基于 [`ybblab/DD-Remote`](https://github.com/ybblab/DD-Remote) 魔改，将底层跨网组网与中继彻底替换为内置纯用户态 [EasyTier v2.7.1](https://github.com/EasyTier/EasyTier)**<br />
+**基于 [`ybblab/DD-Remote`](https://github.com/ybblab/DD-Remote) 魔改，将底层跨网组网与中继彻底替换为内置纯用户态 [EasyTier v2.7.2](https://github.com/EasyTier/EasyTier)**<br />
 无需 Tailscale 账号 · 无需 Root · 不占系统 VPN · 与原版 APK 并存安装
 
 [下载 Release](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) · [上游原版 (ybblab/DD-Remote)](https://github.com/ybblab/DD-Remote)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat-square)](LICENSE)
-![Mesh](https://img.shields.io/badge/mesh-EasyTier_v2.7.1-0EA5E9?style=flat-square)
+![Mesh](https://img.shields.io/badge/mesh-EasyTier_v2.7.2-0EA5E9?style=flat-square)
 ![Host](https://img.shields.io/badge/host-Android_13%2B-22A06B?style=flat-square)
 ![Controller](https://img.shields.io/badge/controller-macOS_%C2%B7_Windows_%C2%B7_Linux_%C2%B7_Android_%C2%B7_iOS-16181D?style=flat-square)
 
@@ -31,7 +31,7 @@
 
 | 对比项 | 上游原版（`ybblab/DD-Remote`） | 本项目（`DD-Remote_EasyTier`） |
 | --- | --- | --- |
-| **组网底层** | 内置 Tailscale（`tsnet` / Tailcat） | 内置 **EasyTier v2.7.1** 纯用户态组网进程（`easytier-helper`，`no_tun = true` + `smoltcp`） |
+| **组网底层** | 内置 Tailscale（`tsnet` / Tailcat） | 内置 **EasyTier v2.7.2** 纯用户态组网进程（`easytier-helper`，`no_tun = true` + `smoltcp`） |
 | **账号与控制面** | 需登录 Tailscale / Tailcat 账号 | **零第三方账号**：只需被控端与控制端填写相同的 `Network Name` 和 `Network Secret` 即可自动组网 |
 | **默认中继/协调节点** | 依赖 Tailscale DERP / 上游网络环境 | 内置 **4 个实测可用中国大陆 EasyTier 公共节点**，支持自建私有节点与无缝迁移 |
 | **Android 安装共存** | `com.ybblab.ddremote` / `com.ybblab.ddremote.controller` | 独立包名 `com.ybblab.ddremote.easytier` / `com.ybblab.ddremote.controller.easytier`，**可与原版并存不覆盖** |
@@ -64,7 +64,7 @@
 
 <p align="center"><img src="assets/images/network-paths.zh.svg" width="880" alt="同一 Wi‑Fi 直连、远程点对点直连、加密中转保底三条线路" /></p>
 
-被控端以 Android shell 身份运行引擎，创建虚拟屏幕、硬件编码画面并注入输入。跨网阶段由内置的 `easytier-helper`（Rust `easytier v2.7.1`，纯用户态 `smoltcp` 协议栈，不创建 TUN 虚拟网卡，不抢占系统 VPN）完成设备发现、打洞与端口转发，画面与控制指令在设备之间端到端加密传输。详见[架构说明](docs/zh-CN/remote.md)。
+被控端以 Android shell 身份运行引擎，创建虚拟屏幕、硬件编码画面并注入输入。跨网阶段由内置的 `easytier-helper`（Rust `easytier v2.7.2`，纯用户态 `smoltcp` 协议栈，不创建 TUN 虚拟网卡，不抢占系统 VPN）完成设备发现、打洞与端口转发，画面与控制指令在设备之间端到端加密传输。详见[架构说明](docs/zh-CN/remote.md)。
 
 ## 安全
 
@@ -109,7 +109,7 @@ scripts/build-macos.sh                                    # macOS 控制端
 其他平台与测试见[源码构建](docs/zh-CN/build.md)。
 
 ```text
-easytier-helper/    纯用户态 EasyTier v2.7.1 组网进程（Host + Controller 共用）
+easytier-helper/    纯用户态 EasyTier v2.7.2 组网进程（Host + Controller 共用）
 host/android/       Android 被控端：应用、引擎、虚拟桌面、内置 EasyTier
 controller/web/     所有控制端共用的控制页面
 controller/core/    共用 Go 核心（内置 EasyTier 子进程管理与测试）

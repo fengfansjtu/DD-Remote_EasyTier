@@ -156,7 +156,7 @@ class RemoteService : Service() {
         state = State.STARTING
         if (recovery == null || recovery?.isCancelled == true || recovery?.isDone == true) {
             recovery = executor.scheduleWithFixedDelay({ keepSessionRunning() }, 0, 2, TimeUnit.SECONDS)
-        } else if (server != null) state = State.RUNNING
+        } else if (server != null && app.bridge.ready()) state = State.RUNNING
         return START_STICKY
     }
 
@@ -170,6 +170,7 @@ class RemoteService : Service() {
         val engine = app.bridge.connectedEngine()
         val currentServer = server
         if (engine == null) {
+            state = State.STARTING
             sessionEngine = null
             // Without the engine there is no picture, but the server and the tunnels still come up, so a paired
             // controller finds this phone and says why there is no picture instead of showing it offline.
@@ -185,6 +186,7 @@ class RemoteService : Service() {
             return
         }
         engineMissingSince = 0L
+        app.sessions.takeEngineRetry()
         showWaitingForEngine(false)
         nextEngineLaunchAt = 0L
         try {
@@ -260,7 +262,7 @@ class RemoteService : Service() {
             appPolicy = app.appPolicy,
             rtcTransport = app.rtc,
             bridgeSecret = app.bridgeSecret,
-            engineNeedsAccess = { !app.accessController.state.value.ready },
+            engineNeedsAccess = { !app.bridge.ready() && !app.accessController.state.value.ready },
             engineFailure = { engineRecoveryFailure },
             onActiveControllersChanged = { names -> mainHandler.post { controllersChanged(names) } },
             onInputDenied = { operation, interactive -> app.inputDiagnostics.recordDenial(operation, interactive) },
@@ -287,26 +289,29 @@ class RemoteService : Service() {
 
     private fun retryMissingEngine() {
         val now = SystemClock.elapsedRealtime()
-        if (nextEngineLaunchAt == 0L) {
+        if (engineLaunch?.isActive == true) return
+        val requested = app.sessions.takeEngineRetry()
+        if (!requested && nextEngineLaunchAt == 0L) {
             // Give the shell supervisor the first attempt before asking the configured shell to start it.
             nextEngineLaunchAt = now + SUPERVISOR_GRACE_MS
             return
         }
-        if (now < nextEngineLaunchAt || engineLaunch?.isActive == true) return
+        if (!requested && now < nextEngineLaunchAt) return
         nextEngineLaunchAt = now + ENGINE_LAUNCH_RETRY_MS
         // Try even while access looks unavailable: the session now runs without its engine, and nothing else
         // rechecks access in the background, so this is how the picture comes back once the owner restores it.
         engineLaunch = engineScope.launch {
             try {
-                if (!app.sessions.launchEngine()) {
-                    engineRecoveryFailure = "startup_failed"
-                    android.util.Log.w("DDRemote", "Configured shell could not restart the engine")
-                    app.accessController.refresh()
-                }
+                val failure = app.sessions.launchEngine(waitForBinder = true) ?: return@launch
+                if (destroyed || intentionalStop || app.bridge.ready()) return@launch
+                engineRecoveryFailure = if (failure == Sessions.StartProblem.ENGINE_TIMEOUT) "engine_timeout" else "startup_failed"
+                app.sessions.reportEngineFailure(failure)
+                android.util.Log.w("DDRemote", "Engine restart failed: $failure")
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 engineRecoveryFailure = "startup_failed"
+                app.sessions.reportEngineFailure(Sessions.StartProblem.ENGINE)
                 android.util.Log.w("DDRemote", "Could not relaunch the remote engine", error)
             }
         }

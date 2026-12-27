@@ -6,9 +6,11 @@ package com.ybblab.ddremote
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.net.IpPrefix
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -182,7 +184,7 @@ class RemoteHttpServer(
                 }
             }
             if (rtcResult == OutboundQueue.Offer.RESYNC) scheduleRtcResync()
-            else if (result == OutboundQueue.Offer.RESYNC) requestKeyFrame()
+            else if (result == OutboundQueue.Offer.RESYNC) requestResyncKeyFrame()
             if (result == OutboundQueue.Offer.RESYNC && quality.onCongestion()) applyQuality()
         }
     }
@@ -423,15 +425,26 @@ class RemoteHttpServer(
     }
 
     private val keyFrameRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val lastResyncKeyFrameMs = java.util.concurrent.atomic.AtomicLong(0L)
 
-    // Let the data channel drain first. A key frame sent into a full queue would trigger another RESYNC.
+    // Let the data channel drain and rate-limit recovery keyframes so large I-frames do not amplify congestion.
     private val rtcResyncPending = AtomicBoolean(false)
     private fun scheduleRtcResync() {
         if (!rtcResyncPending.compareAndSet(false, true)) return
+        val remaining = (RESYNC_KEYFRAME_COOLDOWN_MS - (SystemClock.elapsedRealtime() - lastResyncKeyFrameMs.get())).coerceAtLeast(0L)
+        val delay = maxOf(RtcLink.VIDEO_QUEUE_MS * 2, remaining)
         networkHandler.postDelayed({
             rtcResyncPending.set(false)
-            if (running && wsSessions.any { it.acceptsTraffic && it.wantsH264 && it.rtc?.ready == true }) requestKeyFrame()
-        }, RtcLink.VIDEO_QUEUE_MS)
+            if (running && wsSessions.any { it.acceptsTraffic && it.wantsH264 && it.rtc?.ready == true }) requestResyncKeyFrame()
+        }, delay)
+    }
+
+    private fun requestResyncKeyFrame() {
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastResyncKeyFrameMs.get()
+        if (now - prev < RESYNC_KEYFRAME_COOLDOWN_MS) return
+        if (!lastResyncKeyFrameMs.compareAndSet(prev, now)) return
+        requestKeyFrame()
     }
 
     /** A slow viewer dropped video; ask the encoder for a fresh key frame, at most one request in flight. */
@@ -678,7 +691,7 @@ class RemoteHttpServer(
     internal fun isRunning() = running
 
     @Synchronized internal fun openLan(address: Inet4Address, subnet: IpPrefix): Boolean {
-        if (!running || !LanAccess.isPrivateLanAddress(address) || !subnet.contains(address)) return false
+        if (!running || !(LanAccess.isPrivateLanAddress(address) || LanAccess.isVirtualAddress(address)) || !subnet.contains(address)) return false
         closeLan()
         val tls = sslContext ?: return false
         val socket = runCatching {
@@ -722,7 +735,8 @@ class RemoteHttpServer(
                 }
                 val peer = raw.inetAddress
                 if (lanEntry != null && (lan.get() !== lanEntry || peer !is Inet4Address ||
-                        !LanAccess.isPrivateLanAddress(peer))) {
+                        !(LanAccess.isPrivateLanAddress(peer) ||
+                            (LanAccess.isVirtualAddress(lanEntry.socket.inetAddress as Inet4Address) && LanAccess.isVirtualAddress(peer))))) {
                     runCatching { raw.close() }
                     continue
                 }
@@ -827,10 +841,12 @@ class RemoteHttpServer(
 
     private fun handle(socket: SSLSocket, peerAddress: InetAddress, viaMesh: Boolean, admission: ConnectionAdmission, lanEntry: LanListener?) {
         socket.use { client ->
-            client.soTimeout = UNAUTH_KEEPALIVE_TIMEOUT_MS
+            // Slow cross-network relays can need longer than the idle keep-alive window just to finish TLS.
+            client.soTimeout = TLS_HANDSHAKE_TIMEOUT_MS
             client.tcpNoDelay = true
             try {
                 client.startHandshake()
+                client.soTimeout = UNAUTH_KEEPALIVE_TIMEOUT_MS
                 val input = BufferedInputStream(client.inputStream)
                 val output = BufferedOutputStream(client.outputStream)
                 var preAuthRequests = 0
@@ -1337,6 +1353,9 @@ class RemoteHttpServer(
                         val reply = executeAsyncWsCommand(type, msg)
                         if (reply != null) {
                             if (viaWebSocket) session.enqueueText(reply.toString()) else session.sendReliable(reply.toString())
+                            if (type == "launch" && reply.optBoolean("leakedToDefaultDisplay")) {
+                                recordScreenLeak(trust.device(session.deviceId), msg.optString("component"))
+                            }
                         }
                     }
                 }
@@ -1379,11 +1398,12 @@ class RemoteHttpServer(
         val error = reply.optString("error")
         if (error.startsWith("INPUT_INJECTION_DENIED:")) {
             val operation = command.optString("op")
-            val interactive = runCatching {
-                context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
+            // Global interactivity can stay true while only the virtual screen is on.
+            val physicalScreenOn = runCatching {
+                context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
             }.getOrDefault(false)
-            Log.w("DDRemote", "Android denied remote input (op=$operation, screenInteractive=$interactive)")
-            onInputDenied(operation, interactive)
+            Log.w("DDRemote", "Android denied remote input (op=$operation, physicalScreenOn=$physicalScreenOn)")
+            onInputDenied(operation, physicalScreenOn)
             return
         }
         val now = SystemClock.elapsedRealtime()
@@ -1638,7 +1658,7 @@ class RemoteHttpServer(
 
     private fun recordScreenLeak(device: PairingRegistry.TrustedDevice?, component: String) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastLeakLogAt >= LEAK_LOG_INTERVAL_MS) {
+        if (lastLeakLogAt == 0L || now - lastLeakLogAt >= LEAK_LOG_INTERVAL_MS) {
             lastLeakLogAt = now
             val fields = JSONObject().put("component", component)
             if (device != null) fields.put("device", ConnectionLog.device(device))
@@ -2629,14 +2649,16 @@ class RemoteHttpServer(
         const val DEFAULT_IDLE_DISPLAY_RELEASE_MS = 30_000L
         private const val NETWORK_SETTLE_MS = 500L
         private const val VIDEO_PROBE_MS = 6_000L
-        private const val WS_AUTH_TIMEOUT_MS = 5_000
+        private const val WS_AUTH_TIMEOUT_MS = 10_000
         private const val BRIDGE_HEADER_BYTES = 48
         private const val BRIDGE_AUTH_TIMEOUT_MS = 500
         private const val MAX_PENDING_HANDSHAKES = 16
         private const val HANDSHAKE_TIMEOUT_SECONDS = 10L
-        private const val UNAUTH_KEEPALIVE_TIMEOUT_MS = 4_000
+        private const val TLS_HANDSHAKE_TIMEOUT_MS = 12_000
+        private const val UNAUTH_KEEPALIVE_TIMEOUT_MS = 6_000
         private const val MAX_PREAUTH_KEEPALIVE_REQUESTS = 16
         private const val VIDEO_IDLE_TIMEOUT_MS = 30_000
+        private const val RESYNC_KEYFRAME_COOLDOWN_MS = 850L
         private const val LOCK_TOUCH_INTERVAL_MS = 30_000L
         private val USER_ACTIVITY_WS_TYPES = setOf(
             "touch", "tap", "swipe", "scroll", "text", "compose", "key", "keyev", "launch", "display", "wallpaper", "wallpaper_remove",

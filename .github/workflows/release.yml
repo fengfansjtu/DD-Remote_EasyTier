@@ -123,9 +123,14 @@ jobs:
           prev_digest=""
           for role in Host Controller; do
             apk="out/DD-Remote-${role}-${VERSION}-android.apk"
-            signatures=$("$apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk")
-            printf '%s\n' "$signatures" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
-            printf '%s\n' "$signatures" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            # Check from API 23 so apksigner also validates v1. This does not change the APK's minSdk.
+            signatures=$("$apksigner" verify --min-sdk-version 23 --verbose --print-certs "$apk")
+            for scheme in v1 v2 v3; do
+              printf '%s\n' "$signatures" | grep -E "^Verified using $scheme scheme .*: true$" >/dev/null || {
+                echo "Missing $scheme signature on $apk"
+                exit 1
+              }
+            done
             digest=$(printf '%s\n' "$signatures" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)
             test -n "$digest"
             if [ -n "$prev_digest" ]; then

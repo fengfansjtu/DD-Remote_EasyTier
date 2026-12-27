@@ -101,6 +101,45 @@ func lanAddress(addr netip.Addr) bool {
 	return addr.Is4() && addr.IsPrivate() && addr.Zone() == ""
 }
 
+func virtualAddress(addr netip.Addr) bool {
+	if !isCGNAT(addr) || addr.Zone() != "" {
+		return false
+	}
+	b := addr.As4()
+	if b == [4]byte{100, 100, 100, 100} {
+		return false
+	}
+	return !(b[1] == 115 && (b[2] == 92 || b[2] == 93))
+}
+
+func (h *hub) localRoute(addr netip.Addr) bool {
+	if h != nil && h.easytier != nil && h.easytier.OwnsIP(addr) {
+		return false
+	}
+	if !virtualAddress(addr) {
+		return lanAddress(addr)
+	}
+	if h == nil {
+		return false
+	}
+	_, ok := h.virtualLAN.Load(addr)
+	return ok
+}
+
+// During pairing the chosen channel takes precedence over any previous binding.
+func (ps *proxySet) pairDial(channel string) func(context.Context, string, string) (net.Conn, error) {
+	if ps.dialFn != nil {
+		return ps.dialFn
+	}
+	if channel == "lan" {
+		return dialLan
+	}
+	if channel == "easytier" && ps.easytier != nil {
+		return ps.easytier.DialContext
+	}
+	return ps.dial
+}
+
 func lanNetworks() []lanNetwork {
 	androidIfMu.RLock()
 	hasOverride := androidIfLast != ""
@@ -166,7 +205,7 @@ func onLAN(addr netip.Addr) bool {
 
 func dialLan(ctx context.Context, _, address string) (net.Conn, error) {
 	endpoint, err := netip.ParseAddrPort(address)
-	if err != nil || endpoint.Port() != 47820 || !lanAddress(endpoint.Addr()) {
+	if err != nil || endpoint.Port() != 47820 || (!lanAddress(endpoint.Addr()) && !virtualAddress(endpoint.Addr())) {
 		return nil, errors.New("invalid local endpoint")
 	}
 	for _, n := range lanNetworks() {
@@ -176,11 +215,17 @@ func dialLan(ctx context.Context, _, address string) (net.Conn, error) {
 			if err == nil {
 				return conn, nil
 			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 		}
 	}
 	// Routed private subnets and virtual LANs (e.g. ZeroTier, EasyTier, WireGuard) are not on the
 	// broadcast-domain interface list above; dial via the OS routing table while still requiring a
 	// private IPv4 address and the owner-verified TLS public key.
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	return dialer.DialContext(ctx, "tcp4", address)
 }
@@ -277,8 +322,8 @@ func discoverLan(ctx context.Context, h *hub) {
 
 type lanInvite struct {
 	ip, pin, code string
-	manual        bool
 	channel       string
+	manual        bool
 }
 
 type easyTierInvite struct {
@@ -357,7 +402,7 @@ func pairingEndpoint(addr netip.Addr, channel string) bool {
 	case "easytier":
 		return phoneEndpoint(addr)
 	case "lan":
-		return lanAddress(addr)
+		return lanAddress(addr) || virtualAddress(addr)
 	default:
 		return false
 	}
@@ -392,7 +437,7 @@ func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Dev
 	}
 	req.Header.Set("Content-Type", "application/json")
 	transport := &http.Transport{
-		DialContext: ps.dial,
+		DialContext: ps.pairDial(invite.channel),
 		TLSClientConfig: &tls.Config{
 			MinVersion:         tls.VersionTLS12,
 			InsecureSkipVerify: true, // Verify the owner's pinned key independently of DNS and CA names.
@@ -427,7 +472,7 @@ func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Dev
 	}
 	route := "lan"
 	isEasyTier := invite.channel == "easytier"
-	if addr, err := netip.ParseAddr(invite.ip); err == nil && ps.easytier != nil && ps.easytier.OwnsIP(addr) {
+	if addr, err := netip.ParseAddr(invite.ip); err == nil && invite.channel != "lan" && ps.easytier != nil && ps.easytier.OwnsIP(addr) {
 		isEasyTier = true
 	}
 	if isEasyTier {
@@ -445,8 +490,8 @@ func (ps *proxySet) pairInvite(ctx context.Context, invite lanInvite, device Dev
 		DisplayName: strings.TrimSpace(paired.PhoneName),
 		Model:       strings.TrimSpace(paired.PhoneModel),
 	}
-	if ps.pinFor(invite.ip) != invite.pin {
-		if err := ps.resetPin(invite.ip, invite.pin, false); err != nil {
+	if addr, _ := netip.ParseAddr(invite.ip); ps.pinFor(invite.ip) != invite.pin || (virtualAddress(addr) && ps.hub.localRoute(addr) != (invite.channel == "lan")) {
+		if err := ps.bindPin(invite.ip, invite.pin, false, invite.channel); err != nil {
 			return phone{}, err
 		}
 	}
