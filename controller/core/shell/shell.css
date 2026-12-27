@@ -141,6 +141,7 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
   font:inherit;outline:none;transition:background .15s,border-color .15s,box-shadow .15s;-webkit-user-select:text;user-select:text}
 .pair-input:focus{background:var(--card);border-color:var(--focus);box-shadow:0 0 0 4px var(--focus-soft)}
 .pair-input::placeholder{color:var(--ink3)}
+.mesh-form .pair-input{min-height:46px;padding:0 14px}
 .pair-code-input{height:54px;padding:0 16px;font-family:var(--mono);font-size:24px;font-weight:var(--w-semi);
   letter-spacing:.34em;text-indent:.34em;text-align:center;font-variant-numeric:tabular-nums}
 .pair-code-input:placeholder-shown{font-family:var(--sans);font-size:var(--ui-body);font-weight:400;letter-spacing:0;text-indent:0}

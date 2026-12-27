@@ -12,6 +12,7 @@ import com.ybblab.ddremote.adb.PairingLog
 import com.ybblab.ddremote.access.Access
 import com.ybblab.ddremote.rtc.RtcTransport
 import com.ybblab.ddremote.easytier.EasyTierManager
+import com.ybblab.ddremote.tailnet.TailnetManager
 import com.ybblab.ddremote.vault.KeystoreVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,8 +26,10 @@ import java.security.SecureRandom
 
 class RemoteApp : Application(), AdbPairingHost {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    /** Per-process 256-bit secret shared over pipe with easytier-helper to block other local apps on loopback. */
+    /** Per-process 256-bit secret shared over pipe with tsnet-helper to block other local apps on loopback. */
     val bridgeSecret: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
+    /** EasyTier's helper has its own, so the server knows which network a connection came from. */
+    val easyTierSecret: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
     lateinit var bridge: EngineBridge
         private set
     lateinit var connectionLog: ConnectionLog
@@ -43,6 +46,10 @@ class RemoteApp : Application(), AdbPairingHost {
         private set
     internal val lan by lazy { LanAccess(this) }
     lateinit var rtc: RtcTransport
+        private set
+    lateinit var tailnet: TailnetManager
+        private set
+    lateinit var accountless: TailnetManager
         private set
     lateinit var easytier: EasyTierManager
         private set
@@ -79,7 +86,8 @@ class RemoteApp : Application(), AdbPairingHost {
         super.onCreate()
         access = Access(this)
         rtc = RtcTransport(this)
-        easytier = EasyTierManager(this, bridgeSecret)
+        tailnet = TailnetManager(this, bridgeSecret)
+        easytier = EasyTierManager(this, easyTierSecret)
         val vaultDir = File(noBackupFilesDir, "vault")
         connectionLog = ConnectionLog(
             File(filesDir, "connection-log.sealed"),
@@ -92,6 +100,10 @@ class RemoteApp : Application(), AdbPairingHost {
             }
         }
         trust = TrustStore(this, connectionLog, KeystoreVault(vaultDir, "trusted-controllers"))
+        accountless = TailnetManager(this, bridgeSecret) {
+            trust.listDevices().map { it.accountlessKey }.filter { it.isNotEmpty() }.distinct()
+        }
+        trust.addRevocationListener { accountless.syncAllowedControllers() }
         // The application context uses Android's default credential-encrypted storage.
         val lockPrefs = getSharedPreferences("access_lock", MODE_PRIVATE)
         lock = AccessLock(
@@ -115,9 +127,15 @@ class RemoteApp : Application(), AdbPairingHost {
         watchWifiForWirelessAdb()
         accessController = com.ybblab.ddremote.access.AccessController(access, pairingManager, networkAdb, scope)
         sessions = Sessions(this)
-        if (lock.isSet.value && sessions.enabled.value && easytier.enabled) easytier.start()
+        tailnet.onPeerRejected = ::recordRejectedPeer
+        if (lock.isSet.value && sessions.enabled.value) {
+            if (tailnet.enabled) tailnet.start()
+            if (easytier.enabled) easytier.start()
+        }
         keepRemoteOn()
     }
+
+    @Volatile private var lastRejectedPeerAt = 0L
 
     private fun watchWifiForWirelessAdb() {
         val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
@@ -140,6 +158,19 @@ class RemoteApp : Application(), AdbPairingHost {
         }
     }
 
+    /** Another person's device in the tailnet tried the port; it is logged and shown like any refused connection. */
+    private fun recordRejectedPeer() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRejectedPeerAt != 0L && now - lastRejectedPeerAt < REJECTED_PEER_LOG_INTERVAL_MS) return
+        lastRejectedPeerAt = now
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                connectionLog.append(ConnectionLog.Type.AUTH_FAILED, org.json.JSONObject().put("transport", "tailnet_peer"))
+            }
+            SecurityAlerts.authFailed(this@RemoteApp)
+        }
+    }
+
     /** Keeps the session recovering automatically while the owner's Home switch is turned on. */
     private fun keepRemoteOn() {
         scope.launch {
@@ -157,5 +188,6 @@ class RemoteApp : Application(), AdbPairingHost {
 
     private companion object {
         const val KEEP_ON_MS = 5_000L
+        const val REJECTED_PEER_LOG_INTERVAL_MS = 10_000L
     }
 }

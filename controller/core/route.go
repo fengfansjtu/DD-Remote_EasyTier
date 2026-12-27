@@ -60,6 +60,8 @@ func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) 
 	if target == nil {
 		if alt := ps.findPinnedFallback(ctx, anchor, current, expected, active); alt != nil {
 			target = alt
+		} else if accountlessPrefix.Contains(anchor) {
+			_, target, _ = phoneTarget(address)
 		}
 	}
 	if ctx.Err() != nil || target == nil {
@@ -139,12 +141,12 @@ func (ps *proxySet) compareRouteRecency(a, b string, now time.Time) int {
 }
 
 // When findRoute finds no reachable candidate, probe all other pinned endpoints carrying the exact
-// same verified key (LAN, virtual LAN, EasyTier). When findRoute skipped current (an EasyTier-
-// anchored non-LAN route), probe current alongside alternates so a healthy session is never displaced.
+// same verified key (LAN, virtual LAN, Tailscale, Tailcat, EasyTier). When findRoute skipped current (a Tailcat- or
+// EasyTier-anchored non-LAN route), probe current alongside alternates so a healthy session is never displaced.
 func (ps *proxySet) findPinnedFallback(ctx context.Context, anchor netip.Addr, current, expected string, active bool) *url.URL {
 	var alternates []string
 	currentAddr := mustParseAddr(current)
-	currentSkipped := anchor.IsValid() && ps.easytier != nil && ps.easytier.OwnsIP(anchor) && !ps.hub.localRoute(currentAddr)
+	currentSkipped := (accountlessPrefix.Contains(anchor) || ps.hub.easyTierRoute(anchor)) && !ps.hub.localRoute(currentAddr)
 	hasCurrent := false
 	for _, entry := range ps.allPins() {
 		if entry.Pin != expected {
@@ -159,7 +161,9 @@ func (ps *proxySet) findPinnedFallback(ctx context.Context, anchor netip.Addr, c
 		}
 		alternates = append(alternates, entry.IP)
 	}
-	if len(alternates) == 0 {
+	// Preserve Tailcat's direct anchor fallback without an extra probe when leaving LAN,
+	// but always re-probe a Tailscale/non-Tailcat anchor because reroute does not fall back to it blindly.
+	if len(alternates) == 0 || (accountlessPrefix.Contains(anchor) && len(alternates) == 1 && alternates[0] == anchor.String() && ps.hub.localRoute(currentAddr)) {
 		return nil
 	}
 	now := time.Now()
@@ -341,13 +345,14 @@ func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, cu
 			continue
 		}
 		if connecting {
-			// A paired address can answer before LAN discovery or before EasyTier publishes a peer list.
+			// A paired address can answer before LAN discovery or before Tailscale publishes a peer list.
 			p := phone{IP: ip}
-			if ps.easytier != nil && ps.easytier.OwnsIP(addr) {
-				p.Route = "direct"
-				p.TailnetPeer = true
+			if ps.hub.easyTierRoute(addr) {
+				p.Route = "easytier"
 			} else if ps.hub.localRoute(addr) {
 				p.Route = "lan"
+			} else if accountlessPrefix.Contains(addr) {
+				p.Route = "accountless"
 			}
 			phones = append(phones, p)
 			continue
@@ -369,16 +374,11 @@ func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, cu
 		if ps.hub.localRoute(addr) &&
 			!slices.ContainsFunc(phones, func(p phone) bool { return p.IP == current && p.Online && p.Route == "lan" }) {
 			phones = append(phones, phone{IP: current, Online: true, Route: "lan"})
-		} else if active && pins[current] == expected &&
+		} else if active && !accountlessPrefix.Contains(addr) && pins[current] == expected &&
 			!slices.ContainsFunc(phones, func(p phone) bool { return p.IP == current }) {
-			// A peer list can briefly drop an active EasyTier phone while traffic still flows.
+			// A peer list can briefly drop an active Tailscale phone while traffic still flows.
 			// Keep the verified current endpoint eligible so it is actually probed before switching away.
-			p := phone{IP: current, Online: true}
-			if ps.easytier != nil && ps.easytier.OwnsIP(addr) {
-				p.Route = "direct"
-				p.TailnetPeer = true
-			}
-			phones = append(phones, p)
+			phones = append(phones, phone{IP: current, Online: true})
 		}
 	}
 	// Reserve the bounded probe budget for current, recently online, and paired remote addresses
@@ -431,10 +431,10 @@ func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, cu
 	eligible := make([]phone, 0, len(phones))
 	for _, phone := range phones {
 		keepActiveCurrent := active && phone.IP == current && pins[phone.IP] == expected
-		if !phone.Online && !keepActiveCurrent && (!connecting || pins[phone.IP] != expected) {
+		if !phone.Online && phone.Route != "accountless" && !keepActiveCurrent && (!connecting || pins[phone.IP] != expected) {
 			continue
 		}
-		if !connecting && anchor.IsValid() && ps.easytier != nil && ps.easytier.OwnsIP(anchor) && phone.Route != "lan" {
+		if !connecting && (accountlessPrefix.Contains(anchor) || ps.hub.easyTierRoute(anchor)) && phone.Route != "lan" {
 			continue
 		}
 		if known := pins[phone.IP]; known != "" && known != expected {

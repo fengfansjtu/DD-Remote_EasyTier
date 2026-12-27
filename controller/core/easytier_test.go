@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -172,6 +173,84 @@ func TestEasyTierRestartsAfterExit(t *testing.T) {
 	}
 }
 
+func TestEasyTierWaitsForTheDevice(t *testing.T) {
+	node, _ := fakeHelper(t, `read init
+echo '{"type":"up","ips":["10.126.126.5"],"dialAddr":"127.0.0.1:1","online":true,"peers":[]}'
+sleep 0.5
+echo '{"type":"status","ips":["10.126.126.5"],"online":true,"peers":[{"name":"dd-remote-phone","ip":"10.126.126.2","online":true}]}'
+while read line; do case "$line" in *stop*) exit 0;; esac; done
+`)
+	device, other := netip.MustParseAddr("10.126.126.2"), netip.MustParseAddr("10.126.126.9")
+	node.RememberPeerIP(device.String()) // Paired before; that does not make it reachable.
+	if !node.OwnsIP(device) || node.OwnsIP(other) {
+		t.Fatal("while the network is down only paired devices belong to it")
+	}
+	if err := node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := node.WaitReady(ctx, device.String()); err != nil {
+		t.Fatal(err)
+	}
+	node.mu.Lock()
+	seen := node.livePeers[device.String()]
+	node.mu.Unlock()
+	if !seen || ctx.Err() != nil {
+		t.Fatal("pairing would start before the helper sees the device")
+	}
+	if !node.OwnsIP(other) {
+		t.Fatal("an address typed for this network must go through it")
+	}
+	node.Stop()
+	if node.OwnsIP(other) || !node.OwnsIP(device) {
+		t.Fatal("a stopped network must leave the rest of its range to the local network")
+	}
+}
+
+func TestEasyTierNetworkChange(t *testing.T) {
+	bridge, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close()
+	var reachable atomic.Bool
+	go func() {
+		for {
+			conn, err := bridge.Accept()
+			if err != nil {
+				return
+			}
+			if reachable.Load() {
+				_, _ = conn.Write([]byte{0})
+			}
+			_ = conn.Close()
+		}
+	}()
+	node, starts := fakeHelper(t, strings.NewReplacer("127.0.0.1:1", bridge.Addr().String(),
+		`"peers":[]`, `"peers":[{"name":"dd-remote-phone","ip":"10.126.126.2","online":true}]`).Replace(fakeHelperUp))
+	if err := node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() bool {
+		node.hub.mu.Lock()
+		defer node.hub.mu.Unlock()
+		return node.IsRunning() && len(node.hub.easytierPhones) == 1
+	}
+	eventually(t, 3*time.Second, "the device to be listed", listed)
+	reachable.Store(true)
+	node.NetworkChanged(context.Background())
+	if got := starts(); got != 1 {
+		t.Fatalf("a working connection was interrupted: %d starts", got)
+	}
+	reachable.Store(false)
+	node.NetworkChanged(context.Background())
+	eventually(t, 3*time.Second, "the helper to come up again", listed)
+	if got := starts(); got != 2 {
+		t.Fatalf("got %d starts after losing the device, want 2", got)
+	}
+}
+
 func TestEasyTierNoRestartAfterDisconnectOrStop(t *testing.T) {
 	for name, end := range map[string]func(*easyTierNode){
 		"disconnect": func(n *easyTierNode) { _ = n.Disconnect() },
@@ -222,7 +301,6 @@ func TestEasyTierRetiresPublicSecret(t *testing.T) {
 	// What 0.4.1-easytier saved on every device that kept the defaults.
 	node.record = sealedEasyTierRecord{
 		Config:       EasyTierConfig{NetworkName: publicEasyTierSecret, NetworkSecret: publicEasyTierSecret, Peers: defaultEasyTierPeers},
-		LastIP:       "10.126.126.5",
 		KnownPeerIPs: []string{"10.126.126.2"},
 	}
 	if err := node.saveRecordLocked(); err != nil {
@@ -242,8 +320,8 @@ func TestEasyTierRetiresPublicSecret(t *testing.T) {
 		if next.IsConfigured() || next.OwnsIP(netip.MustParseAddr("10.126.126.2")) || starts() != 0 {
 			t.Fatal("still on the public network")
 		}
-		if next.hub.state["state"] != "unconfigured" || next.hub.state["notice"] != "public_secret_retired" {
-			t.Fatalf("unexpected state: %v", next.hub.state)
+		if state := next.hub.easytierState; state["state"] != "unconfigured" || state["notice"] != "public_secret_retired" {
+			t.Fatalf("unexpected state: %v", state)
 		}
 	}
 	next := reload()
@@ -253,6 +331,61 @@ func TestEasyTierRetiresPublicSecret(t *testing.T) {
 	eventually(t, 3*time.Second, "the new network", next.IsRunning)
 	if reload().record.PublicSecretRetired {
 		t.Fatal("the notice outlived the new network")
+	}
+}
+
+// Tailscale and EasyTier run side by side: neither may overwrite the other's state or devices.
+func TestEasyTierStateIsSeparateFromTailnet(t *testing.T) {
+	node, _ := fakeHelper(t, `read init
+echo '{"type":"up","ips":["10.126.126.5"],"dialAddr":"127.0.0.1:1","online":true,"peers":[{"ip":"10.126.126.2","name":"dd-remote-mesh","online":true,"route":"relay"}]}'
+while read line; do case "$line" in *stop*) exit 0;; esac; done
+`)
+	h := node.hub
+	h.setTailnet(map[string]string{"state": "running", "account": "someone"}, []phone{{Name: "dd-remote-tail", IP: "100.64.0.9", Online: true, Route: "direct", TailnetPeer: true}})
+	if err := node.Configure(EasyTierConfig{NetworkName: "net", NetworkSecret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the mesh", node.IsRunning)
+	var snapshot struct {
+		State    map[string]string `json:"state"`
+		EasyTier map[string]string `json:"easytier"`
+		Phones   []phone           `json:"phones"`
+	}
+	read := func() map[string]string {
+		t.Helper()
+		if err := json.Unmarshal(h.snapshot(), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		routes := map[string]string{}
+		for _, p := range snapshot.Phones {
+			routes[p.IP] = p.Route
+		}
+		return routes
+	}
+	eventually(t, 5*time.Second, "both devices", func() bool { return len(read()) == 2 })
+	if routes := read(); routes["100.64.0.9"] != "direct" || routes["10.126.126.2"] != "easytierRelay" {
+		t.Fatalf("unexpected routes: %v", routes)
+	}
+	if snapshot.State["account"] != "someone" || snapshot.EasyTier["networkName"] != "net" {
+		t.Fatalf("states mixed up: %v / %v", snapshot.State, snapshot.EasyTier)
+	}
+	if err := node.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if routes := read(); len(routes) != 1 || snapshot.State["state"] != "running" || snapshot.EasyTier["state"] != "unconfigured" {
+		t.Fatalf("leaving EasyTier changed Tailscale: %v %v", routes, snapshot.State)
+	}
+}
+
+func TestEasyTierWithoutHelper(t *testing.T) {
+	node, err := newEasyTierNode(t.TempDir(), "/nonexistent/helper", "dd-remote-ctl-test", make([]byte, 32), newHub("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(node.Stop)
+	node.Start()
+	if got := node.hub.easytierState["state"]; got != "unavailable" {
+		t.Fatalf("a build without the helper reports %q", got)
 	}
 }
 
@@ -473,5 +606,31 @@ func TestEasyTierEndToEndDataPlane(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for host bridge header validation")
+	}
+
+	// Joining the network gives access to DD-Remote only, never to other services on the Android device.
+	private, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer private.Close()
+	reached := make(chan struct{}, 1)
+	go func() {
+		if c, err := private.Accept(); err == nil {
+			_ = c.Close()
+			reached <- struct{}{}
+		}
+	}()
+	tryCtx, stopTry := context.WithTimeout(ctx, 4*time.Second)
+	defer stopTry()
+	target := fmt.Sprintf("10.177.88.2:%d", private.Addr().(*net.TCPAddr).Port)
+	if other, err := node.DialContext(tryCtx, "tcp", target); err == nil {
+		_ = other.Close()
+		t.Error("a network member opened a connection to another port")
+	}
+	select {
+	case <-reached:
+		t.Error("a network member reached a private service on the Android device")
+	case <-time.After(500 * time.Millisecond):
 	}
 }

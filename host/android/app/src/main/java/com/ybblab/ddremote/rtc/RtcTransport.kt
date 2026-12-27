@@ -10,8 +10,8 @@ import java.util.concurrent.Executors
 
 /**
  * Owns the WebRTC runtime and chooses ICE servers automatically: same-Wi-Fi sessions need no external STUN,
- * while cross-network sessions over EasyTier automatically probe public STUN to upgrade to direct UDP when
- * the NAT allows it (falling back silently to EasyTier otherwise).
+ * while cross-network sessions over a tunnel automatically probe public STUN to upgrade to direct UDP when
+ * the NAT allows it (falling back silently to the tunnel otherwise).
  */
 class RtcTransport(private val context: Context) {
     fun iceServers(crossNetwork: Boolean): List<String> = if (crossNetwork) STUN_SERVERS else emptyList()

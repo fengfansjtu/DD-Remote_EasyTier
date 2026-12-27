@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,8 @@ const (
 	easyTierRetryMin  = 2 * time.Second
 	easyTierRetryMax  = time.Minute
 	easyTierStableRun = time.Minute
+	// easyTierProbeTimeout leaves room for a slow relay and a lost packet.
+	easyTierProbeTimeout = 4 * time.Second
 
 	// publicEasyTierSecret was the default secret of every 0.4.1-easytier install, so anyone can join a network
 	// that uses it and reach this device. It is never used to connect again.
@@ -62,7 +65,6 @@ type EasyTierConfig struct {
 
 type sealedEasyTierRecord struct {
 	Config       EasyTierConfig `json:"config"`
-	LastIP       string         `json:"lastIp,omitempty"`
 	KnownPeerIPs []string       `json:"knownPeerIps,omitempty"`
 	// PublicSecretRetired tells the owner why this device left its network, until they set up a new one.
 	PublicSecretRetired bool `json:"publicSecretRetired,omitempty"`
@@ -113,7 +115,8 @@ type easyTierNode struct {
 	dialAddr   string
 	secret     [32]byte
 	selfIP     netip.Addr
-	peerIPs    map[string]bool
+	peerIPs    map[string]bool // Paired and listed devices.
+	livePeers  map[string]bool // Devices the running helper lists.
 	cmd        *exec.Cmd
 	stdin      io.WriteCloser
 	procDone   chan struct{} // Closed once the last started helper is reaped and its state is published.
@@ -162,9 +165,6 @@ func (n *easyTierNode) loadRecordLocked() {
 			return
 		}
 		n.record = normalizeEasyTierRecord(rec)
-		if addr, err := netip.ParseAddr(n.record.LastIP); err == nil && addr.Is4() {
-			n.selfIP = addr
-		}
 		for _, ip := range n.record.KnownPeerIPs {
 			n.peerIPs[ip] = true
 		}
@@ -226,12 +226,17 @@ func (n *easyTierNode) Start() {
 	if closed {
 		return
 	}
+	if _, err := n.resolveHelperBinary(); err != nil {
+		// Builds without the helper (iOS) leave EasyTier out of the pages and work as usual over the other networks.
+		n.hub.setEasyTier(map[string]string{"state": "unavailable"}, []phone{})
+		return
+	}
 	if !cfg.configured() {
 		state := map[string]string{"state": "unconfigured"}
 		if retired {
 			state["notice"] = "public_secret_retired"
 		}
-		n.hub.setTailnet(state, []phone{})
+		n.hub.setEasyTier(state, []phone{})
 		return
 	}
 	n.restart()
@@ -310,7 +315,7 @@ func (n *easyTierNode) Disconnect() error {
 
 	n.stopHelper()
 	_ = os.Remove(n.recordPath())
-	n.hub.setTailnet(map[string]string{"state": "unconfigured"}, []phone{})
+	n.hub.setEasyTier(map[string]string{"state": "unconfigured"}, []phone{})
 	return nil
 }
 
@@ -334,6 +339,53 @@ func (n *easyTierNode) Refresh(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// NetworkChanged starts the helper anew when this computer's network changed and no device answers any more. Other
+// nodes keep sending to the old address for about a minute, and only a new node gets around that. A network change
+// that left the connection working does not interrupt it.
+func (n *easyTierNode) NetworkChanged(ctx context.Context) {
+	n.mu.Lock()
+	cmd, running := n.cmd, n.running
+	n.mu.Unlock()
+	if !running || n.anyPhoneAnswers(ctx) {
+		n.Refresh(ctx)
+		return
+	}
+	n.opMu.Lock()
+	defer n.opMu.Unlock()
+	n.mu.Lock()
+	cfg := n.record.Config
+	current := !n.closed && n.cmd == cmd && cfg.configured()
+	n.mu.Unlock()
+	if current && ctx.Err() == nil {
+		n.stopHelper()
+		_ = n.startHelper(cfg)
+	}
+}
+
+func (n *easyTierNode) anyPhoneAnswers(ctx context.Context) bool {
+	n.hub.mu.Lock()
+	phones := slices.Clone(n.hub.easytierPhones)
+	n.hub.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, easyTierProbeTimeout)
+	defer cancel()
+	answers := make(chan bool, len(phones))
+	for _, p := range phones {
+		go func() {
+			conn, err := n.DialContext(ctx, "tcp", net.JoinHostPort(p.IP, phonePort))
+			if err == nil {
+				_ = conn.Close()
+			}
+			answers <- err == nil
+		}()
+	}
+	for range phones {
+		if <-answers {
+			return true
+		}
+	}
+	return false
 }
 
 // restart starts the helper if one should be running and none is.
@@ -366,6 +418,8 @@ func (n *easyTierNode) scheduleRetryLocked(ran time.Duration) {
 	n.retry = time.AfterFunc(n.retryDelay, n.restart)
 }
 
+// WaitReady returns once the network is up and the helper sees targetIP in it. When ctx ends first, a network that
+// is up is still worth a try.
 func (n *easyTierNode) WaitReady(ctx context.Context, targetIP string) error {
 	targetIP = strings.TrimSpace(targetIP)
 	for {
@@ -375,7 +429,7 @@ func (n *easyTierNode) WaitReady(ctx context.Context, targetIP string) error {
 			return errors.New("core stopped")
 		}
 		ready := n.running && n.dialAddr != ""
-		hasTarget := targetIP == "" || n.peerIPs[targetIP]
+		hasTarget := targetIP == "" || n.livePeers[targetIP]
 		errMsg := n.lastErr
 		ch := make(chan struct{})
 		n.waiters = append(n.waiters, ch)
@@ -452,6 +506,8 @@ func (n *easyTierNode) RememberPeerIP(ip string) {
 	}
 }
 
+// OwnsIP reports whether addr is reached through EasyTier: a paired or listed device at any time, and the rest of
+// this network's /24 only while it is up, since a local network may use the same range.
 func (n *easyTierNode) OwnsIP(addr netip.Addr) bool {
 	if !addr.IsValid() || !addr.Is4() || addr.Zone() != "" {
 		return false
@@ -462,7 +518,7 @@ func (n *easyTierNode) OwnsIP(addr netip.Addr) bool {
 	if n.peerIPs[norm] {
 		return true
 	}
-	if n.selfIP.IsValid() {
+	if n.running && n.selfIP.IsValid() {
 		if n.selfIP == addr {
 			return true
 		}
@@ -604,7 +660,7 @@ func (n *easyTierNode) startFailed(cfg EasyTierConfig, err error, retry bool) er
 	}
 	n.notifyWaitersLocked()
 	n.mu.Unlock()
-	n.hub.setTailnet(map[string]string{
+	n.hub.setEasyTier(map[string]string{
 		"state":       "error",
 		"message":     err.Error(),
 		"networkName": cfg.NetworkName,
@@ -635,7 +691,7 @@ func (n *easyTierNode) startHelper(cfg EasyTierConfig) error {
 		return n.startFailed(cfg, err, false)
 	}
 
-	n.hub.setTailnet(map[string]string{
+	n.hub.setEasyTier(map[string]string{
 		"state":       "starting",
 		"networkName": cfg.NetworkName,
 	}, []phone{})
@@ -661,6 +717,7 @@ func (n *easyTierNode) startHelper(cfg EasyTierConfig) error {
 	n.stdin = stdin
 	n.procDone = done
 	n.secret = secret
+	n.livePeers = nil
 	n.running = false
 	n.dialAddr = ""
 	n.lastErr = ""
@@ -708,7 +765,7 @@ func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan s
 			}
 			n.mu.Unlock()
 			if stillCurrent {
-				n.hub.setTailnet(map[string]string{
+				n.hub.setEasyTier(map[string]string{
 					"state":       "error",
 					"message":     msg,
 					"networkName": networkName,
@@ -741,7 +798,7 @@ func (n *easyTierNode) readLoop(cmd *exec.Cmd, stdout io.ReadCloser, done chan s
 	n.mu.Unlock()
 
 	if stillCurrent && !sawError {
-		n.hub.setTailnet(map[string]string{
+		n.hub.setEasyTier(map[string]string{
 			"state":       "error",
 			"message":     errMsg,
 			"networkName": networkName,
@@ -775,6 +832,7 @@ func (n *easyTierNode) handleMeshEvent(cmd *exec.Cmd, ev helperEvent, fallbackNe
 		return
 	}
 	peerSet := make(map[string]bool, len(ev.Peers)+len(n.record.KnownPeerIPs))
+	livePeers := make(map[string]bool, len(ev.Peers))
 	for _, known := range n.record.KnownPeerIPs {
 		peerSet[known] = true
 	}
@@ -784,10 +842,6 @@ func (n *easyTierNode) handleMeshEvent(cmd *exec.Cmd, ev helperEvent, fallbackNe
 	}
 	if selfAddr.IsValid() {
 		n.selfIP = selfAddr
-		if n.record.LastIP != selfIPStr {
-			n.record.LastIP = selfIPStr
-			_ = n.saveRecordLocked()
-		}
 	}
 	for _, peer := range ev.Peers {
 		name := strings.TrimSpace(peer.Name)
@@ -795,23 +849,17 @@ func (n *easyTierNode) handleMeshEvent(cmd *exec.Cmd, ev helperEvent, fallbackNe
 		if ip == "" {
 			continue
 		}
-		peerSet[ip] = true
+		peerSet[ip], livePeers[ip] = true, true
 		if !strings.HasPrefix(strings.ToLower(name), "dd-remote-") || isController(name) {
 			continue
 		}
-		route := strings.TrimSpace(peer.Route)
-		if route == "" {
-			route = "direct"
+		route := "easytier"
+		if peer.Route == "relay" {
+			route = "easytierRelay"
 		}
-		phones = append(phones, phone{
-			Name:        name,
-			IP:          ip,
-			Online:      peer.Online,
-			TailnetPeer: true,
-			Route:       route,
-		})
+		phones = append(phones, phone{Name: name, IP: ip, Online: peer.Online, Route: route})
 	}
-	n.peerIPs = peerSet
+	n.peerIPs, n.livePeers = peerSet, livePeers
 	n.lastErr = ""
 	n.notifyWaitersLocked()
 	n.mu.Unlock()
@@ -826,5 +874,44 @@ func (n *easyTierNode) handleMeshEvent(cmd *exec.Cmd, ev helperEvent, fallbackNe
 	if selfIPStr != "" {
 		state["ip"] = selfIPStr
 	}
-	n.hub.setTailnet(state, phones)
+	n.hub.setEasyTier(state, phones)
+}
+
+type easyTierInvite struct {
+	lanInvite
+	config EasyTierConfig
+}
+
+func parseEasyTierInvite(payload string) (easyTierInvite, error) {
+	if len(payload) > 2048 {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	u, err := url.Parse(strings.TrimSpace(payload))
+	if err != nil || u.Scheme != "ddremote" || u.Host != "easytier" || u.User != nil || u.Path != "" || u.Fragment != "" {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || query.Get("v") != "1" {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(query.Get("ip")))
+	pin, code := strings.TrimSpace(query.Get("key")), strings.TrimSpace(query.Get("code"))
+	netName, netSecret := strings.TrimSpace(query.Get("net")), strings.TrimSpace(query.Get("sec"))
+	if err != nil || !pairingEndpoint(addr, "easytier") || !isValidSha256Hex(pin) || pin != strings.ToLower(pin) ||
+		!validPairingCode(code) || netName == "" || netSecret == "" {
+		return easyTierInvite{}, errors.New("invalid EasyTier invitation")
+	}
+	var peers []string
+	if rawPeers := strings.TrimSpace(query.Get("peers")); rawPeers != "" {
+		peers = append(peers, rawPeers)
+	}
+	cfg := normalizeEasyTierConfig(EasyTierConfig{
+		NetworkName:   netName,
+		NetworkSecret: netSecret,
+		Peers:         peers,
+	})
+	return easyTierInvite{
+		lanInvite: lanInvite{ip: addr.String(), pin: pin, code: code, channel: "easytier"},
+		config:    cfg,
+	}, nil
 }

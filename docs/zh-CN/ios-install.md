@@ -5,11 +5,11 @@
 
 [English](../en/ios-install.md) · [返回 README](../../README.md)
 
-DD远程在 iOS / iPadOS 16+ 上是 **Controller（控制端）**。要被操作的 Android 手机另装 Host。GitHub Release 中的 `DD-Remote-Controller-<版本>-ios.ipa` 是未签名的安装包。
+DD远程在 iOS / iPadOS 16+ 上是 **Controller（控制端）**。要被操作的 Android 手机另装 Host。本仓库的 Release 不提供 IPA，请[用 Mac 的 Xcode 从源码构建](#用-mac-的-xcode-签名并安装)。[上游 Release](https://github.com/ybblab/DD-Remote/releases) 中的 `DD-Remote-Controller-<版本>-ios.ipa` 是上游原版的未签名安装包。
 
 ## 用 SideStore 或 AltStore Classic 安装 IPA
 
-1. 按 [README 的下载说明](../../README.md#下载与安装)选择 IPA，并核对同一版本的 `SHA256SUMS`。请智能体代下载时，让它告诉你校验结果和文件保存位置。
+1. 从[上游 Release](https://github.com/ybblab/DD-Remote/releases) 下载 IPA，并核对同一版本的 `SHA256SUMS`。请智能体代下载时，让它告诉你校验结果和文件保存位置。
 2. 在设备上按 [SideStore 官方指南](https://docs.sidestore.io/docs/installation/install.html)或 [AltStore Classic 官方指南](https://faq.altstore.io/altstore-classic)设置自签工具。在该工具内导入 IPA，使用你自己的 Apple 账户签名安装。
 3. 打开 DD远程控制端，确认能进入首页或登录页面。免费 Apple 账户的开发描述文件签发后 7 天过期。按照所用工具的流程在过期前续签。SideStore 安装和续签需要按其指南连接 Wi-Fi 并启用本地 VPN。AltStore Classic 续签需要可连接运行中的 AltServer，通常通过同一 Wi-Fi 或 USB。 [Apple 账户说明](https://developer.apple.com/help/account/basics/about-your-developer-account) · [AltServer 说明](https://faq.altstore.io/altstore-classic/altserver)
 

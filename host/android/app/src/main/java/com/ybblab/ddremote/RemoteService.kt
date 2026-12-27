@@ -63,7 +63,7 @@ class RemoteService : Service() {
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> "screen_unlocked"
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
-                    // Leaving Deep Doze: refresh EasyTier whose sockets may have stalled while idle.
+                    // Leaving Deep Doze: refresh tunnels whose sockets may have stalled while idle.
                     if (!getSystemService(PowerManager::class.java).isDeviceIdleMode) nudgeTunnels()
                     return
                 }
@@ -166,6 +166,8 @@ class RemoteService : Service() {
             mainHandler.post { if (!destroyed && !intentionalStop) stopSession(reason = STOP_REASON_NOTIFICATIONS) }
             return
         }
+        app.tailnet.maintainConnection()
+        app.accountless.maintainConnection()
         app.easytier.maintainConnection()
         val engine = app.bridge.connectedEngine()
         val currentServer = server
@@ -249,7 +251,7 @@ class RemoteService : Service() {
         mainHandler.post { updateNotification() }
     }
 
-    /** Starts the phone's server and its Wi-Fi discovery. Null when it could not start. */
+    /** Starts the phone's server, its Wi-Fi discovery and the accountless tunnel. Null when it could not start. */
     private fun openServer(): RemoteHttpServer? = synchronized(serverLock) {
         if (destroyed || intentionalStop) return null
         server?.let { return it }
@@ -262,6 +264,9 @@ class RemoteService : Service() {
             appPolicy = app.appPolicy,
             rtcTransport = app.rtc,
             bridgeSecret = app.bridgeSecret,
+            easyTierSecret = app.easyTierSecret,
+            onEasyTierController = app.easytier::controllerJoined,
+            accountless = app.accountless,
             engineNeedsAccess = { !app.bridge.ready() && !app.accessController.state.value.ready },
             engineFailure = { engineRecoveryFailure },
             onActiveControllersChanged = { names -> mainHandler.post { controllersChanged(names) } },
@@ -279,6 +284,7 @@ class RemoteService : Service() {
         mainHandler.post {
             if (!destroyed && !intentionalStop) {
                 app.lan.attach(replacement)
+                app.accountless.start()
             }
         }
         current = replacement
@@ -329,7 +335,11 @@ class RemoteService : Service() {
         server?.stopAccepting()
         try {
             if (fromNotification) app.sessions.markDisabledFromNotification()
-            if (fromNotification || reason == STOP_REASON_NOTIFICATIONS) app.easytier.stop()
+            app.accountless.stop()
+            if (fromNotification || reason == STOP_REASON_NOTIFICATIONS) {
+                app.tailnet.stop()
+                app.easytier.stop()
+            }
             recovery?.cancel(false)
             engineScope.cancel()
             releaseStandby()
@@ -376,6 +386,8 @@ class RemoteService : Service() {
     private fun nudgeTunnels() {
         executor.execute {
             if (destroyed || intentionalStop) return@execute
+            app.tailnet.networkMayHaveChanged(forceRebind = true)
+            app.accountless.networkMayHaveChanged(forceRebind = true)
             app.easytier.networkMayHaveChanged(forceRebind = true)
         }
     }
@@ -476,6 +488,7 @@ class RemoteService : Service() {
     }
 
     override fun onDestroy() {
+        app.accountless.stop()
         releaseStandby()
         if (screenReceiverRegistered) {
             runCatching { unregisterReceiver(screenReceiver) }

@@ -5,11 +5,11 @@
 
 [简体中文](../zh-CN/ios-install.md) · [Back to README](../../README.md)
 
-DD-Remote is a **Controller** on iOS and iPadOS 16 or later. Install the Host separately on the Android phone you want to control. GitHub Releases supplies an unsigned `DD-Remote-Controller-<version>-ios.ipa`.
+DD-Remote is a **Controller** on iOS and iPadOS 16 or later. Install the Host separately on the Android phone you want to control. The releases of this repository carry no IPA, so [build it with Xcode on a Mac](#sign-and-install-with-xcode-on-a-mac). [Upstream's releases](https://github.com/ybblab/DD-Remote/releases) supply an unsigned `DD-Remote-Controller-<version>-ios.ipa` of the original app.
 
 ## Install the IPA with SideStore or AltStore Classic
 
-1. Download the IPA from [GitHub Releases](https://github.com/ybblab/DD-Remote/releases) and verify it against `SHA256SUMS` from the same release. If an agent downloads the file for you, ask for the verification result and saved path.
+1. Download the IPA from [upstream's releases](https://github.com/ybblab/DD-Remote/releases) and verify it against `SHA256SUMS` from the same release. If an agent downloads the file for you, ask for the verification result and saved path.
 2. Follow the official [SideStore guide](https://docs.sidestore.io/docs/installation/install.html) or [AltStore Classic guide](https://faq.altstore.io/altstore-classic) to set up the signing tool on your device. Import the IPA into that tool and sign and install it with your own Apple Account.
 3. Open DD-Remote Controller and check that it reaches the home or sign-in screen. Development provisioning profiles for free Apple Accounts expire seven days after issuance. Refresh the app before then using your signing tool's instructions. SideStore requires Wi-Fi and its local VPN when installing or refreshing apps. AltStore Classic needs access to a running AltServer, typically over the same Wi-Fi network or USB. [Apple Account documentation](https://developer.apple.com/help/account/basics/about-your-developer-account) · [AltServer documentation](https://faq.altstore.io/altstore-classic/altserver)
 

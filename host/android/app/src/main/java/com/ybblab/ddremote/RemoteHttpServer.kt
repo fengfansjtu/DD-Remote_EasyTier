@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
+import com.ybblab.ddremote.tailnet.TailcatInvitations
 import javax.net.ssl.SSLSocket
 import com.ybblab.ddremote.rtc.RtcLink
 import com.ybblab.ddremote.rtc.RtcTransport
@@ -59,6 +60,11 @@ class RemoteHttpServer(
     private val rtcTransport: RtcTransport,
     private val port: Int = PORT,
     private val bridgeSecret: ByteArray? = null,
+    /** The EasyTier helper's own preamble secret; null when this build or session has no EasyTier. */
+    private val easyTierSecret: ByteArray? = null,
+    /** A paired controller came in through EasyTier. */
+    private val onEasyTierController: () -> Unit = {},
+    private val accountless: com.ybblab.ddremote.tailnet.TailnetManager? = null,
     /** True while the phone has no way to start its engine (wireless debugging off, Shizuku stopped...). */
     private val engineNeedsAccess: () -> Boolean = { false },
     private val engineFailure: () -> String? = { null },
@@ -625,8 +631,8 @@ class RemoteHttpServer(
     fun start() {
         check(!running)
         // Bind strictly to loopback so neither LAN peers nor internet scanners can reach this port;
-        // when bridgeSecret is set (production), only easytier-helper can pass the 48-byte bridge preamble,
-        // blocking all other apps on the phone before TLS handshake and reporting the real peer virtual IP.
+        // when bridgeSecret is set (production), only our tsnet and EasyTier helpers can pass the 48-byte bridge preamble,
+        // blocking all other apps on the phone before TLS handshake and reporting the real peer IP in that network.
         val address = InetAddress.getByName("127.0.0.1")
         val tls = TlsIdentity.context(context)
         sslContext = tls
@@ -785,30 +791,43 @@ class RemoteHttpServer(
         var counted = false
         try {
             val peerAddress: InetAddress
-            val viaMesh: Boolean
+            val tunnel: Route?
             val secret = bridgeSecret
             if (lanEntry != null) {
                 if (lan.get() !== lanEntry) return
                 ssl = raw as SSLSocket
                 peerAddress = raw.inetAddress
-                viaMesh = false
+                tunnel = null
             } else if (secret != null) {
                 raw.soTimeout = BRIDGE_AUTH_TIMEOUT_MS
                 val header = ByteArray(BRIDGE_HEADER_BYTES)
                 if (!readFully(raw.inputStream, header)) return
-                if (!MessageDigest.isEqual(header.copyOfRange(0, 32), secret)) return
+                val presented = header.copyOfRange(0, 32)
+                val easyTier = easyTierSecret?.let { MessageDigest.isEqual(presented, it) } == true
+                if (!easyTier && !MessageDigest.isEqual(presented, secret)) return
                 val peer = header.copyOfRange(32, 48)
+                val pairingFields = if (peer.all { it == 0.toByte() }) {
+                    if (accountless == null || easyTier) return
+                    val metadata = ByteArray(TailcatInvitations.BRIDGE_ID_BYTES + TailcatInvitations.BRIDGE_KEY_BYTES)
+                    if (!readFully(raw.inputStream, metadata)) return
+                    metadata.toString(Charsets.US_ASCII)
+                } else null
                 val tls = sslContext ?: return
                 ssl = (tls.socketFactory.createSocket(raw, null, raw.port, true) as SSLSocket).apply {
                     useClientMode = false
                     enabledProtocols = supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
                 }
+                if (pairingFields != null) {
+                    handleTailcatPairing(ssl, pairingFields.take(TailcatInvitations.BRIDGE_ID_BYTES),
+                        pairingFields.drop(TailcatInvitations.BRIDGE_ID_BYTES))
+                    return
+                }
                 peerAddress = InetAddress.getByAddress(peer)
-                viaMesh = true
+                tunnel = if (easyTier) Route.EASYTIER else Route.TAILSCALE
             } else {
                 ssl = raw as SSLSocket
                 peerAddress = raw.inetAddress
-                viaMesh = peerAddress.isLoopbackAddress
+                tunnel = if (peerAddress.isLoopbackAddress) Route.TAILSCALE else null
             }
             peerIp = peerAddress.hostAddress.orEmpty()
             val limit = if (peerAddress.isLoopbackAddress) MAX_CONNECTIONS_LOOPBACK else MAX_CONNECTIONS_PER_IP
@@ -817,7 +836,7 @@ class RemoteHttpServer(
                 if (count >= limit) current else (count + 1).also { counted = true }
             }
             if (!counted) return
-            handle(ssl, peerAddress, viaMesh, admission, lanEntry)
+            handle(ssl, peerAddress, tunnel, admission, lanEntry)
         } catch (error: Exception) {
             Log.d("DDRemote", "Bridge/HTTPS connection rejected: ${error.javaClass.simpleName}")
         } finally {
@@ -839,7 +858,38 @@ class RemoteHttpServer(
         val preAuthKeepAlive: Boolean = false,
     )
 
-    private fun handle(socket: SSLSocket, peerAddress: InetAddress, viaMesh: Boolean, admission: ConnectionAdmission, lanEntry: LanListener?) {
+    private fun handleTailcatPairing(socket: SSLSocket, id: String, peer: String) {
+        val manager = accountless ?: return
+        socket.soTimeout = 12_000
+        socket.startHandshake()
+        val request = readRequest(BufferedInputStream(socket.inputStream))
+        if (request.method != "POST" || request.path != "/api/tailcat/pair") return
+        val available = manager.state.value.connection?.takeIf { running && manager.enabled && lock.isSet.value }
+        val response = if (available == null) {
+            json(403, JSONObject().put("error", "invite_unavailable"))
+        } else {
+            val payload = bodyJson(request)
+            val device = payload.optJSONObject("device") ?: JSONObject()
+            val info = PairingRegistry.DeviceInfo(
+                name = device.optString("name"), platform = device.optString("platform"),
+                model = device.optString("model"), os = device.optString("os"), client = device.optString("client"),
+            )
+            val result = manager.invitations.submit(id, peer, payload.optString("nonce"), info,
+                PairingRegistry.Via.of(payload.optString("via")), trust::pairApprovedController)
+            when (result.kind) {
+                TailcatInvitations.ResultKind.WAITING -> json(200, JSONObject().put("state", "waiting"))
+                TailcatInvitations.ResultKind.PAIRED -> {
+                    manager.syncAllowedControllers()
+                    json(200, putPhoneIdentity(JSONObject().put("state", "paired")
+                        .put("token", result.token).put("connection", available)))
+                }
+                TailcatInvitations.ResultKind.UNAVAILABLE -> json(403, JSONObject().put("error", "invite_unavailable"))
+            }
+        }
+        writeResponse(BufferedOutputStream(socket.outputStream), response, keepAlive = false)
+    }
+
+    private fun handle(socket: SSLSocket, peerAddress: InetAddress, tunnel: Route?, admission: ConnectionAdmission, lanEntry: LanListener?) {
         socket.use { client ->
             // Slow cross-network relays can need longer than the idle keep-alive window just to finish TLS.
             client.soTimeout = TLS_HANDSHAKE_TIMEOUT_MS
@@ -860,11 +910,11 @@ class RemoteHttpServer(
                     if (lanEntry != null && (lan.get() !== lanEntry ||
                             request.headers["host"] != "${lanEntry.socket.inetAddress.hostAddress}:$port")) break
                     if (isWebSocketUpgrade(request)) {
-                        handleWebSocket(client, input, output, request, viaMesh, admission, lanEntry)
+                        handleWebSocket(client, input, output, request, tunnel, admission, lanEntry)
                         return
                     }
                     val response = try {
-                        route(request, peerAddress, admission, viaMesh, lanEntry)
+                        route(request, peerAddress, admission, tunnel, lanEntry)
                     } catch (_: IllegalArgumentException) {
                         json(400, JSONObject().put("error", "invalid_request"))
                     } catch (_: Exception) {
@@ -902,7 +952,7 @@ class RemoteHttpServer(
         input: BufferedInputStream,
         output: BufferedOutputStream,
         request: Request,
-        viaMesh: Boolean,
+        tunnel: Route?,
         admission: ConnectionAdmission,
         lanEntry: LanListener?,
     ) {
@@ -965,12 +1015,12 @@ class RemoteHttpServer(
                 // HTTP promotion remains scoped to its original route.
                 it.deviceId == device.id && it.token == token && it.unlockGrant == grant &&
                     ((it.id == resume && it.canResume(now)) ||
-                        (it.isHttpOnly() && it.sameRoute(viaMesh, lanEntry)))
+                        (it.isHttpOnly() && it.sameRoute(tunnel, lanEntry)))
             }
             if (resuming != null) {
                 if (resuming.isHttpOnly()) resuming.wantsH264 = auth.optString("video") == "h264"
-                val migrated = !resuming.sameRoute(viaMesh, lanEntry)
-                if (migrated) replacedVideo = resuming.moveRoute(viaMesh, lanEntry)
+                val migrated = !resuming.sameRoute(tunnel, lanEntry)
+                if (migrated) replacedVideo = resuming.moveRoute(tunnel, lanEntry)
                 replacedControl = resuming.replaceControl(control, migrated)
                 reused = true
                 resuming
@@ -984,7 +1034,7 @@ class RemoteHttpServer(
                     replaced = live
                     replaced.forEach { it.stopTraffic() }
                     WsSession(token, grant, device.id, device.name, auth.optString("video") == "h264",
-                        viaMesh, control, lanEntry).also {
+                        tunnel, control, lanEntry).also {
                         control.enqueueText(it.authReply())
                         registerSession(it, device)
                     }
@@ -1458,9 +1508,9 @@ class RemoteHttpServer(
     data class Viewer(val session: String, val deviceId: String, val name: String, val route: Route, val sinceMs: Long,
                       val app: String?, val appPackage: String?)
 
-    /** How a controller reaches the phone: straight over WebRTC, through EasyTier, or over the local network. */
+    /** How a controller reaches the phone: straight over WebRTC, through Tailscale or EasyTier, or over the local network. */
     enum class Route(val wire: String) {
-        DIRECT("direct"), EASYTIER("easytier"), LAN("lan");
+        DIRECT("direct"), TAILSCALE("tailscale"), EASYTIER("easytier"), LAN("lan");
 
         companion object {
             fun of(wire: String?): Route? = entries.firstOrNull { it.wire == wire }
@@ -1469,9 +1519,7 @@ class RemoteHttpServer(
 
     private fun routeOf(session: WsSession): Route = when {
         session.wantsH264 && session.directVideo && session.rtc?.ready == true -> Route.DIRECT
-        // The EasyTier helper hands its connections over on the phone's own loopback address.
-        session.remoteLoopback -> Route.EASYTIER
-        else -> Route.LAN
+        else -> session.tunnel ?: Route.LAN
     }
 
     fun viewers(): List<Viewer> = activeSessions().map { session ->
@@ -1557,6 +1605,7 @@ class RemoteHttpServer(
                 .put("device", ConnectionLog.device(device)).put("route", route.wire))
             SecurityAlerts.controllerConnected(context, session.id, device.name, route)
         }
+        if (route == Route.EASYTIER) sessionEvents.execute { runCatching { onEasyTierController() } }
         wsSessions.add(session)
         foreground = null
         // A controller is here: its text reaches the phone through the DD-Remote keyboard.
@@ -1671,7 +1720,7 @@ class RemoteHttpServer(
         request: Request,
         remoteAddress: InetAddress?,
         admission: ConnectionAdmission,
-        viaMesh: Boolean,
+        tunnel: Route?,
         lanEntry: LanListener?,
     ): Response {
         check(running) { "session stopped" }
@@ -1718,14 +1767,25 @@ class RemoteHttpServer(
                         .put("reason", "key_mismatch").put("triesLeft", 0),
                 )
             }
+            val controllerKey = payload.optString("accountlessKey")
+            val connection = if (controllerKey.isEmpty()) null else {
+                if (lanEntry == null || !ACCOUNTLESS_KEY.matches(controllerKey)) {
+                    return json(403, JSONObject().put("error", "accountless_requires_lan"))
+                }
+                accountless?.state?.value?.takeIf { it.status == com.ybblab.ddremote.tailnet.TailnetState.Status.RUNNING }
+                    ?.connection
+            }
             return when (val outcome = trust.redeem(
                 payload.optString("code"), info, PairingRegistry.Via.of(payload.optString("via")),
+                if (connection != null) controllerKey else "",
             )) {
                 is PairingRegistry.Redemption.Paired -> {
+                    if (connection != null) accountless?.syncAllowedControllers()
                     json(200, putPhoneIdentity(JSONObject()
                         .put("token", outcome.result.token)
                         .put("deviceId", outcome.result.id)
-                        .put("deviceName", outcome.result.name)))
+                        .put("deviceName", outcome.result.name)
+                        .put("accountlessConnection", connection)))
                 }
                 is PairingRegistry.Redemption.Refused -> if (outcome.reason == PairingRegistry.Refusal.STORAGE_UNAVAILABLE) {
                     json(503, JSONObject().put("error", "pairing_storage_unavailable"))
@@ -1798,13 +1858,13 @@ class RemoteHttpServer(
             val accepted = synchronized(sessionLock) {
                 if (!running || (lanEntry != null && lan.get() !== lanEntry)) return sessionUnavailable()
                 val holder = wsSessions.firstOrNull { it.acceptsTraffic }
-                if (holder != null && !holder.matches(token, grant, viaMesh, lanEntry)) {
+                if (holder != null && !holder.matches(token, grant, tunnel, lanEntry)) {
                     if (holder.deviceId == device.id) return sessionUnavailable()
                     return json(409, JSONObject().put("error", "in_use").put("by", holder.deviceName))
                 }
                 if (holder == null && wsSessions.any { it.deviceId == device.id }) return sessionUnavailable()
                 val current = holder ?: WsSession(token, grant, device.id, device.name, false,
-                    viaMesh, null, lanEntry).also {
+                    tunnel, null, lanEntry).also {
                     registerSession(it, device)
                     started = true
                 }
@@ -2223,11 +2283,12 @@ class RemoteHttpServer(
         val deviceId: String,
         val deviceName: String,
         @Volatile var wantsH264: Boolean,
-        remoteLoopback: Boolean,
+        tunnel: Route?,
         @Volatile private var control: WsConnection?,
         lanEntry: LanListener?,
     ) : AutoCloseable {
-        @Volatile var remoteLoopback = remoteLoopback
+        /** The tunnel this controller comes through; null on the local network. */
+        @Volatile var tunnel = tunnel
             private set
         @Volatile var lanEntry = lanEntry
             private set
@@ -2246,9 +2307,9 @@ class RemoteHttpServer(
         }
         val id = UUID.randomUUID().toString()
         lateinit var startAudit: Future<*>
-        // Same-Wi-Fi sessions connect directly via local ICE host candidates; cross-network EasyTier
+        // Same-Wi-Fi sessions connect directly via local ICE host candidates; cross-network tunnel
         // sessions automatically include public STUN to probe a direct UDP path in the background.
-        val iceServers get() = rtcTransport.iceServers(crossNetwork = remoteLoopback)
+        val iceServers get() = rtcTransport.iceServers(crossNetwork = tunnel != null)
         @Volatile var closed = false
             private set
         @Volatile private var trafficStopped = false
@@ -2273,7 +2334,7 @@ class RemoteHttpServer(
         @Volatile var rtcAttempt: RtcAttempt? = null
         val rtc get() = rtcAttempt?.link
         val connectedAtMs = System.currentTimeMillis()
-        @Volatile var loggedRoute = if (remoteLoopback) Route.EASYTIER else Route.LAN
+        @Volatile var loggedRoute = tunnel ?: Route.LAN
         /** The names of the apps that came to the front while this controller was connected, in order. */
         val appsUsed: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
         private val fallbackVideo = AtomicReference<WsConnection?>()
@@ -2284,9 +2345,9 @@ class RemoteHttpServer(
         private val pendingMove = AtomicReference<JSONObject?>(null)
 
         // Called under sessionLock. The caller closes the replaced socket after releasing the lock.
-        fun moveRoute(viaMesh: Boolean, entry: LanListener?): WsConnection? {
+        fun moveRoute(tunnel: Route?, entry: LanListener?): WsConnection? {
             val previous = fallbackVideo.getAndSet(null)
-            remoteLoopback = viaMesh
+            this.tunnel = tunnel
             lanEntry = entry
             return previous
         }
@@ -2300,10 +2361,10 @@ class RemoteHttpServer(
             return previous
         }
 
-        fun sameRoute(viaMesh: Boolean, entry: LanListener?) = remoteLoopback == viaMesh && lanEntry === entry
+        fun sameRoute(tunnel: Route?, entry: LanListener?) = this.tunnel == tunnel && lanEntry === entry
 
-        fun matches(token: String, grant: String, viaMesh: Boolean, lanEntry: LanListener?) =
-            this.token == token && unlockGrant == grant && sameRoute(viaMesh, lanEntry)
+        fun matches(token: String, grant: String, tunnel: Route?, lanEntry: LanListener?) =
+            this.token == token && unlockGrant == grant && sameRoute(tunnel, lanEntry)
 
         fun noteHttpActivity() {
             if (control == null) lastHttpActivity = SystemClock.elapsedRealtime()
@@ -2624,6 +2685,7 @@ class RemoteHttpServer(
         const val CLOSE_TAKEN_OVER = 4006
         private const val CLOSE_RECONNECTING = 4010
         /** Screen access and shared session state must belong to the controller shown to the phone owner. */
+        private val ACCOUNTLESS_KEY = Regex("nodekey:[0-9a-f]{64}")
         private val SESSION_REQUIRED = setOf("/api/frame", "/api/tasks", "/api/launch", "/api/tap", "/api/touch",
             "/api/swipe", "/api/key", "/api/text", "/api/wallpaper")
         private const val HTTP_SESSION_IDLE_MS = 6_000L

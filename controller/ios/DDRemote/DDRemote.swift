@@ -433,7 +433,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKScriptMess
             let path = url.standardized.path
             return path == "/fengfansjtu/DD-Remote_EasyTier" || path.hasPrefix("/fengfansjtu/DD-Remote_EasyTier/")
         }
-        return false
+        return host == "login.tailscale.com" || host.hasSuffix(".tailscale.com")
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,

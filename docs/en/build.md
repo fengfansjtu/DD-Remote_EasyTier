@@ -9,13 +9,15 @@ Run these commands from the repository root. The Go modules specify the toolchai
 
 | Target | Requirements | Build command |
 | --- | --- | --- |
-| Android Host | JDK 17, Android SDK 35, NDK 28.2+, CMake 3.22+, Rust + Cargo, protoc | `scripts/build-easytier.sh android`, then `host/android/gradlew -p host/android :app:assembleDebug` |
-| Android Controller | JDK 17, Android SDK 35, NDK 28.2+, Go, Rust + Cargo | `scripts/build-android-controller.sh debug` |
-| macOS Controller | macOS, Xcode tools, Go | `scripts/build-macos.sh` |
+| Android Host | JDK 17, Android SDK 35, NDK 28.2.13676358, CMake 3.22.1, Go, Rust + Cargo, protoc | `scripts/build-tsnet.sh` and `scripts/build-easytier.sh android`, then `host/android/gradlew -p host/android :app:assembleDebug` |
+| Android Controller | JDK 17, Android SDK 35, NDK 28.2.13676358, Go, Rust + Cargo, protoc | `scripts/build-android-controller.sh debug` |
+| macOS Controller | macOS, Xcode tools, Go, Rust + Cargo, protoc | `scripts/build-easytier.sh desktop`, then `scripts/build-macos.sh` |
 | iOS Simulator Controller | macOS, Xcode, iOS Simulator SDK, Go | `scripts/build-ios.sh simulator` |
 | iOS device Controller | macOS, Xcode, iOS SDK, Go | [Sign and install on a device](ios-install.md#sign-and-install-with-xcode-on-a-mac) |
-| Windows Controller | Go, .NET 10 SDK | `scripts/build-windows.sh x64` |
-| Linux Controller | Linux, Go, a C compiler, pkg-config, GTK 3 and WebKitGTK 4.1 development packages | `scripts/build-linux.sh` |
+| Windows Controller | Go, .NET 10 SDK, Rust + Cargo, protoc | `scripts/build-easytier.sh desktop`, then `scripts/build-windows.sh x64` |
+| Linux Controller | Linux, Go, Rust + Cargo, protoc, a C compiler, pkg-config, GTK 3 and WebKitGTK 4.1 development packages | `scripts/build-linux.sh` |
+
+The macOS and Windows controllers also build without the EasyTier helper, but then leave EasyTier out. The iOS controller does not include it.
 
 The Android builds use the Gradle Wrapper. Set `ANDROID_HOME` or point the project's local `local.properties` at the installed SDK. Android APKs are under the corresponding module's `app/build/outputs/apk/`. Other local controller builds are under `build/`.
 
@@ -25,8 +27,8 @@ New Android Host and Controller APKs include `arm64-v8a` and `x86_64`. Android s
 (cd controller/core && go vet ./...)
 ```
 
-GitHub Actions packages official distributions from the public release tag with `scripts/dist.sh`. Get the packages and checksums from [GitHub Releases](https://github.com/ybblab/DD-Remote/releases). The iOS IPA requires [self-signing](ios-install.md).
+GitHub Actions packages official distributions from the public release tag with `scripts/dist.sh`. Get the packages and checksums from [GitHub Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases). The releases here carry no iOS IPA; [build the iOS controller from source](ios-install.md).
 
 ### Updating the desktop controller manually
 
-The self-signed macOS `0.2.0` app requires a manual update. If the macOS or Windows controller cannot verify an update's publisher in the app, download the installer for your platform from [GitHub Releases](https://github.com/ybblab/DD-Remote/releases) and check it against `SHA256SUMS` from the same release. Quit DD-Remote. On macOS, open the DMG and drag the app into Applications to replace the old copy. On Windows, run the downloaded installer to upgrade in place.
+The self-signed macOS `0.2.0` app requires a manual update. If the macOS or Windows controller cannot verify an update's publisher in the app, download the installer for your platform from [GitHub Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) and check it against `SHA256SUMS` from the same release. Quit DD-Remote. On macOS, open the DMG and drag the app into Applications to replace the old copy. On Windows, run the downloaded installer to upgrade in place.

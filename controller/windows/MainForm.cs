@@ -263,7 +263,7 @@ sealed class MainForm : Form
             if (raw.Contains("/..", StringComparison.Ordinal) || raw.Contains("%2e", StringComparison.OrdinalIgnoreCase)) return false;
             return url.AbsolutePath == "/fengfansjtu/DD-Remote_EasyTier" || url.AbsolutePath.StartsWith("/fengfansjtu/DD-Remote_EasyTier/", StringComparison.Ordinal);
         }
-        return false;
+        return host == "login.tailscale.com" || host.EndsWith(".tailscale.com", StringComparison.Ordinal);
     }
 
     // ---- the pages' messages

@@ -5,7 +5,7 @@
 
 package ddcore
 
-// Desktop systems detect local interfaces directly via Go stdlib net.Interfaces.
+// Other systems let Tailscale read the network itself.
 func setNetwork(string, string) bool { return false }
 
 func prepare(string) {}

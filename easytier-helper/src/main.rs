@@ -132,6 +132,62 @@ fn decode_secret(hex_str: &str) -> Result<[u8; 32]> {
     Ok(out)
 }
 
+/// Access rules for traffic other mesh members send to this node.
+///
+/// With `no_tun`, EasyTier passes traffic for this node's virtual IP to the same port on 127.0.0.1. It also
+/// passes on packets the sender marks for an exit node, to any address this device can reach, even though
+/// this node is not one. So only the port the host serves is open, and nothing is forwarded. Replies to
+/// connections this node opened are let through by EasyTier itself.
+fn access_rules(args: &Args) -> toml::Value {
+    // Numbers from EasyTier's acl.proto.
+    const INBOUND: i64 = 1;
+    const FORWARD: i64 = 3;
+    const ALLOW: i64 = 1;
+    const DROP: i64 = 2;
+    const TCP: i64 = 1;
+    const ICMP: i64 = 3;
+
+    let allow = |name: &str, protocol: i64, ports: Vec<String>| {
+        let mut rule = toml::map::Map::new();
+        rule.insert("name".into(), toml::Value::String(name.into()));
+        rule.insert("enabled".into(), toml::Value::Boolean(true));
+        rule.insert("priority".into(), toml::Value::Integer(1000));
+        rule.insert("protocol".into(), toml::Value::Integer(protocol));
+        rule.insert(
+            "ports".into(),
+            toml::Value::Array(ports.into_iter().map(toml::Value::String).collect()),
+        );
+        rule.insert("action".into(), toml::Value::Integer(ALLOW));
+        toml::Value::Table(rule)
+    };
+    let drop_by_default = |name: &str, chain_type: i64, rules: Vec<toml::Value>| {
+        let mut chain = toml::map::Map::new();
+        chain.insert("name".into(), toml::Value::String(name.into()));
+        chain.insert("enabled".into(), toml::Value::Boolean(true));
+        chain.insert("chain_type".into(), toml::Value::Integer(chain_type));
+        chain.insert("default_action".into(), toml::Value::Integer(DROP));
+        chain.insert("rules".into(), toml::Value::Array(rules));
+        toml::Value::Table(chain)
+    };
+
+    let mut inbound = vec![allow("ping", ICMP, vec![])];
+    if args.mode == Mode::Host {
+        inbound.push(allow("dd-remote", TCP, vec![args.port.to_string()]));
+    }
+
+    let mut acl_v1 = toml::map::Map::new();
+    acl_v1.insert(
+        "chains".into(),
+        toml::Value::Array(vec![
+            drop_by_default("inbound", INBOUND, inbound),
+            drop_by_default("forward", FORWARD, vec![]),
+        ]),
+    );
+    let mut acl = toml::map::Map::new();
+    acl.insert("acl_v1".into(), toml::Value::Table(acl_v1));
+    toml::Value::Table(acl)
+}
+
 fn build_toml_config(args: &Args, init: &InitCmd) -> Result<String> {
     let network_name = init.network_name.trim();
     if network_name.is_empty() {
@@ -187,6 +243,8 @@ fn build_toml_config(args: &Args, init: &InitCmd) -> Result<String> {
         toml::Value::Array(listeners.into_iter().map(toml::Value::String).collect()),
     );
 
+    doc.insert("acl".into(), access_rules(args));
+
     let mut net_id = toml::map::Map::new();
     net_id.insert("network_name".into(), toml::Value::String(network_name.to_string()));
     net_id.insert("network_secret".into(), toml::Value::String(network_secret.to_string()));
@@ -210,6 +268,9 @@ fn build_toml_config(args: &Args, init: &InitCmd) -> Result<String> {
     flags.insert("enable_encryption".into(), toml::Value::Boolean(true));
     flags.insert("disable_p2p".into(), toml::Value::Boolean(false));
     flags.insert("latency_first".into(), toml::Value::Boolean(true));
+    // Neither side of DD-Remote tunnels TCP through KCP or QUIC, so do not accept it from other members.
+    flags.insert("disable_kcp_input".into(), toml::Value::Boolean(true));
+    flags.insert("disable_quic_input".into(), toml::Value::Boolean(true));
     doc.insert("flags".into(), toml::Value::Table(flags));
 
     toml::to_string(&toml::Value::Table(doc)).context("serialize EasyTier config")
@@ -660,4 +721,42 @@ async fn main() -> Result<()> {
         std::process::exit(exit_code);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use easytier_core::config::toml::ConfigLoader;
+    use easytier::proto::acl::{Action, ChainType, Protocol};
+
+    /// The rules are written as plain numbers, so check what EasyTier makes of them: a renumbered or renamed
+    /// field would otherwise open every port to the whole network again.
+    #[test]
+    fn network_members_reach_only_the_served_port() {
+        let init: InitCmd = serde_json::from_str(
+            r#"{"cmd":"init","secret":"","networkName":"net","networkSecret":"secret"}"#,
+        )
+        .unwrap();
+        for (mode, tcp_ports) in [("host", vec!["47820"]), ("controller", vec![])] {
+            let args = Args::parse_from(["easytier-helper", "--mode", mode, "--port", "47820"]);
+            let config = TomlConfigLoader::new_from_str(&build_toml_config(&args, &init).unwrap()).unwrap();
+            let flags = config.get_flags();
+            assert!(flags.disable_kcp_input && flags.disable_quic_input, "{mode}");
+            let chains = config.get_acl().unwrap().acl_v1.unwrap().chains;
+            for kind in [ChainType::Inbound, ChainType::Forward] {
+                let chain = chains.iter().find(|c| c.chain_type == kind as i32).unwrap();
+                assert!(chain.enabled, "{mode}: {kind:?}");
+                assert_eq!(chain.default_action, Action::Drop as i32, "{mode}: {kind:?}");
+                let tcp: Vec<_> = chain
+                    .rules
+                    .iter()
+                    .filter(|r| r.protocol != Protocol::Icmp as i32)
+                    .inspect(|r| assert_eq!(r.protocol, Protocol::Tcp as i32))
+                    .flat_map(|r| r.ports.clone())
+                    .collect();
+                let expected = if kind == ChainType::Inbound { tcp_ports.clone() } else { vec![] };
+                assert_eq!(tcp, expected, "{mode}: {kind:?}");
+            }
+        }
+    }
 }

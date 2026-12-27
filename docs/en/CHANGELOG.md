@@ -8,6 +8,17 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.1-easytier.2] - 2026-12-28
+
+- **The original Tailscale networking is back.** Signing in with Tailscale and pairing with Tailcat work as in upstream 0.4.1, and EasyTier is now an extra, optional method. Local network, Tailcat, Tailscale and EasyTier can all be on at once and share the same pairing. Existing EasyTier networks and pairings carry over; Tailscale and Tailcat start turned off.
+- **Security fix, update both sides soon.** In 0.4.1-easytier.1 and earlier, a device that had joined your EasyTier network could reach services meant only for the device itself on the Android devices and controller computers in it, and could go through them to other devices on their local networks. An Android device now opens only DD-Remote's port to the network, a controller opens none, and neither forwards traffic for others.
+- If you used this network to reach other services on the same device, such as SSH, that no longer works. Run EasyTier separately for them.
+- After the controller changes networks, an EasyTier connection recovers in about 7 seconds instead of about a minute.
+- Pairing with an EasyTier invitation waits until the Android device is online, and an address that failed to pair is no longer remembered.
+- Fixed connecting by typing an address and pairing code inside an EasyTier network.
+- The apps now show whether a connection comes through Tailscale or EasyTier. The iPhone and iPad controller offers Tailscale and Tailcat, but not EasyTier.
+- The macOS package is now built on an Intel machine. It still runs on both Apple silicon and Intel.
+
 ## [0.4.1-easytier.1] - 2026-12-28
 
 - **Security fix, update soon.** 0.4.1-easytier pre-filled the same published EasyTier network name and secret for everyone. Anyone could join that network and possibly reach TCP services meant only for the device itself, on both the Android devices and the controller computers in it. Each Android device now generates its own random secret on first use, and neither side accepts the public secret any more.

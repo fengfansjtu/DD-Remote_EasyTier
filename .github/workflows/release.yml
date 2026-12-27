@@ -59,7 +59,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: controller/core/go.mod
-          cache-dependency-path: controller/core/go.sum
+          cache-dependency-path: |
+            controller/core/go.sum
+            controller/core/mobile/go.sum
+            host/android/tsnet/go.sum
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -104,6 +107,9 @@ jobs:
             echo "SIGNING_MODE=$signing_mode"
           } >> "$GITHUB_ENV"
 
+      - name: Build Tailscale Android helper (arm64-v8a & x86_64)
+        run: scripts/build-tsnet.sh
+
       - name: Build EasyTier Android helper (arm64-v8a & x86_64)
         run: scripts/build-easytier.sh android
 
@@ -116,6 +122,15 @@ jobs:
           cp host/android/app/build/outputs/apk/release/app-release.apk "out/DD-Remote-Host-${version}-android.apk"
           scripts/build-android-controller.sh release
           cp controller/android/app/build/outputs/apk/release/app-release.apk "out/DD-Remote-Controller-${version}-android.apk"
+
+      - name: Check that the APKs carry their network helpers
+        run: |
+          # Without a helper the app still builds, and only says that the network is not included.
+          for abi in arm64-v8a x86_64; do
+            unzip -l "out/DD-Remote-Host-${VERSION}-android.apk" | grep -F "lib/$abi/libtsnet.so"
+            unzip -l "out/DD-Remote-Host-${VERSION}-android.apk" | grep -F "lib/$abi/libeasytier.so"
+            unzip -l "out/DD-Remote-Controller-${VERSION}-android.apk" | grep -F "lib/$abi/libeasytier.so"
+          done
 
       - name: Verify APK signatures and record certificate digest
         run: |
@@ -286,7 +301,9 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-26
+    # macos-26 jobs (Apple silicon) were cancelled while waiting for a runner from 2026-12-22 on. Both CPUs are
+    # cross-compiled here, so an Intel runner builds the same universal app.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 

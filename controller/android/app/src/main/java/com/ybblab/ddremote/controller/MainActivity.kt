@@ -298,7 +298,7 @@ class MainActivity : AppCompatActivity() {
             val path = runCatching { URI(url.toString()).normalize().path }.getOrNull().orEmpty()
             return path == "/fengfansjtu/DD-Remote_EasyTier" || path.startsWith("/fengfansjtu/DD-Remote_EasyTier/")
         }
-        return false
+        return host == "login.tailscale.com" || host.endsWith(".tailscale.com")
     }
 
     private inner class Client : WebViewClient() {

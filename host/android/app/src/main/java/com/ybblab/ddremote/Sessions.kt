@@ -25,8 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates the remote session behind an explicit owner-controlled master switch.
- * When off, no HTTP server, virtual display, or EasyTier tunnel runs on this phone.
- * When on, the loopback-only server and EasyTier tunnel stay up and recover automatically.
+ * When off, no HTTP server, virtual display, Tailscale or EasyTier tunnel runs on this phone.
+ * When on, the loopback-only server and the tunnels stay up and recover automatically.
  */
 class Sessions(private val app: RemoteApp) {
     data class Snapshot(
@@ -64,7 +64,7 @@ class Sessions(private val app: RemoteApp) {
     private var nextTryAt = 0L
     private var failures = 0
 
-    /** Explicit owner toggle from the Home switch: turning off tears down server, virtual display, and EasyTier. */
+    /** Explicit owner toggle from the Home switch: turning off tears down server, virtual display, and tunnels. */
     fun setEnabled(on: Boolean) {
         if (_enabled.value == on && (!on || RemoteService.state == RemoteService.State.RUNNING)) return
         val newlyEnabled = on && !_enabled.value
@@ -74,7 +74,7 @@ class Sessions(private val app: RemoteApp) {
         _problem.value = null
         if (on) {
             if (newlyEnabled) requestBatteryExemption()
-            if (app.lock.isSet.value && app.easytier.enabled) app.easytier.start()
+            if (app.lock.isSet.value) startTunnels()
             nextTryAt = 0L
             failures = 0
             keepOn()
@@ -86,6 +86,7 @@ class Sessions(private val app: RemoteApp) {
                 app.startService(Intent(app, RemoteService::class.java).setAction(RemoteService.ACTION_STOP))
             }
             app.lan.setEnabled(false)
+            app.tailnet.stop()
             app.easytier.stop()
             RemoteService.startedAtMs = 0L
             RemoteService.state = RemoteService.State.IDLE
@@ -202,9 +203,14 @@ class Sessions(private val app: RemoteApp) {
     /** 10 s after the first failure, doubling up to 80 s. */
     private fun backoff() = RETRY_MS shl (failures - 1).coerceIn(0, 3)
 
+    private fun startTunnels() {
+        if (app.tailnet.enabled) app.tailnet.start()
+        if (app.easytier.enabled) app.easytier.start()
+    }
+
     private suspend fun tryStart(): StartProblem? {
         try {
-            if (app.easytier.enabled) app.easytier.start()
+            startTunnels()
             val problem = launchEngine(waitForBinder = true)
             if (!_enabled.value) return problem
             // Start the session even without the engine: the server and tunnels let paired controllers find this

@@ -57,9 +57,9 @@ import com.ybblab.ddremote.RemoteService
 import com.ybblab.ddremote.Sessions
 import com.ybblab.ddremote.access.AccessMethod
 import com.ybblab.ddremote.adb.messageRes
-import com.ybblab.ddremote.easytier.EasyTierConfig
 import com.ybblab.ddremote.easytier.EasyTierState
-import java.net.URLEncoder
+import com.ybblab.ddremote.tailnet.TailnetState
+import com.ybblab.ddremote.tailnet.TailcatInvitations
 import com.ybblab.ddremote.ui.icons.RemoteIcons
 import com.ybblab.ddremote.ui.theme.AppShapes
 import com.ybblab.ddremote.ui.theme.Ink
@@ -85,6 +85,7 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
     val context = LocalContext.current
     val snapshot by app.sessions.snapshot.collectAsStateWithLifecycle()
     val remoteEnabled by app.sessions.enabled.collectAsStateWithLifecycle()
+    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
     val easytier by app.easytier.state.collectAsStateWithLifecycle()
     val starting by app.sessions.starting.collectAsStateWithLifecycle()
     val access by app.accessController.state.collectAsStateWithLifecycle()
@@ -125,7 +126,7 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
     val todayUses by produceState(0, today, logVersion) {
         value = withContext(Dispatchers.IO) { runCatching { app.connectionLog.useCountSince(today) }.getOrDefault(0) }
     }
-    val name = phoneName(context, easytier)
+    val name = phoneName(context, tailnet, easytier)
     val locked by app.lock.isSet.collectAsStateWithLifecycle()
 
     androidx.compose.material3.Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
@@ -554,7 +555,8 @@ private fun QuickTile(icon: ImageVector, title: String, value: String?, modifier
 }
 
 private enum class PairingView(val title: Int) {
-    LAN(R.string.lan_title), EASYTIER(R.string.ui_pair_easytier_title)
+    LAN(R.string.lan_title), TAILCAT(R.string.ui_pair_tailcat_title), TAILSCALE(R.string.ui_pair_account_title),
+    EASYTIER(R.string.ui_pair_easytier_title)
 }
 
 /** Select a connection method before verifying the owner and preparing its pairing invitation. */
@@ -564,23 +566,28 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
     val lan by app.lan.state.collectAsStateWithLifecycle()
     val vpnAddress by app.lan.vpnAddress.collectAsStateWithLifecycle()
     val wifiAddress by app.lan.wifiAddress.collectAsStateWithLifecycle()
+    val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
     val easytier by app.easytier.state.collectAsStateWithLifecycle()
-    val easytierCfg by app.easytier.config.collectAsStateWithLifecycle()
+    val easytierConfig by app.easytier.config.collectAsStateWithLifecycle()
     val snapshot by app.sessions.snapshot.collectAsStateWithLifecycle()
     val remoteEnabled by app.sessions.enabled.collectAsStateWithLifecycle()
     val trustVersion by app.trust.version.collectAsStateWithLifecycle()
     val problem by app.sessions.problem.collectAsStateWithLifecycle()
+    val tailcatInvite by app.accountless.invitations.view.collectAsStateWithLifecycle()
     val running = remoteEnabled && snapshot.state == RemoteService.State.RUNNING && snapshot.engineReady
     val checkTitle = stringResource(R.string.ui_owner_check_pair)
 
     var pairingView by rememberSaveable { mutableStateOf<PairingView?>(null) }
     var renewal by remember { mutableIntStateOf(0) }
     var requestedLan by remember { mutableStateOf(false) }
+    var requestedTailnetCode by remember { mutableStateOf(false) }
     var verified by remember { mutableStateOf(false) }
     var needsScreenLock by remember { mutableStateOf(false) }
     var invitation by remember { mutableStateOf<Sessions.Invitation?>(null) }
     var knownDevices by remember { mutableStateOf(emptySet<String>()) }
     var verificationSignal by remember { mutableStateOf<android.os.CancellationSignal?>(null) }
+    var cancelTailcat by remember { mutableStateOf(false) }
+    var leaveAfterCancel by remember { mutableStateOf(false) }
     fun promptOwner(onConfirmed: () -> Unit) {
         verificationSignal?.cancel()
         verificationSignal = null
@@ -612,11 +619,14 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
     val view = pairingView
     val address = when (view) {
         PairingView.LAN -> lan.address
+        PairingView.TAILSCALE -> tailnet.address.takeIf { tailnet.status == TailnetState.Status.RUNNING }
         PairingView.EASYTIER -> easytier.address.takeIf { easytier.status == EasyTierState.Status.RUNNING }
         else -> null
     }
     LaunchedEffect(view) {
-        if (view != null && !verified) {
+        if (view == PairingView.TAILSCALE) {
+            if (app.tailnet.enabled && tailnet.status == TailnetState.Status.OFF) app.tailnet.start()
+        } else if (view != null && !verified) {
             promptOwner { if (pairingView == view) verified = true }
         }
     }
@@ -625,9 +635,10 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
             verificationSignal?.cancel()
             verificationSignal = null
             app.trust.cancelPairingCode()
+            app.accountless.cancelPairingInvitation(keepReceipt = true)
         }
     }
-    val canIssue = verified && running && address != null
+    val canIssue = verified && running && address != null && (view != PairingView.TAILSCALE || requestedTailnetCode)
     LaunchedEffect(canIssue, view, address, renewal) {
         if (canIssue) issueInvitation()
         else if (invitation != null) {
@@ -639,11 +650,42 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
         verificationSignal?.cancel()
         verificationSignal = null
         app.trust.cancelPairingCode()
+        app.accountless.cancelPairingInvitation(keepReceipt = true)
         invitation = null
+        requestedTailnetCode = false
         pairingView = null
     }
+    val tailcatActive = when (tailcatInvite.phase) {
+        TailcatInvitations.Phase.STARTING, TailcatInvitations.Phase.READY,
+        TailcatInvitations.Phase.PENDING, TailcatInvitations.Phase.APPROVED -> true
+        else -> false
+    }
+    fun requestCancelTailcat(leave: Boolean) {
+        leaveAfterCancel = leave
+        cancelTailcat = true
+    }
     fun navigateBack() {
-        if (view != null) backFromInvite() else onBack()
+        when {
+            view == PairingView.TAILCAT && tailcatActive -> requestCancelTailcat(leave = true)
+            view == PairingView.TAILCAT && tailcatInvite.phase == TailcatInvitations.Phase.COMPLETE -> onBack()
+            view != null -> backFromInvite()
+            else -> onBack()
+        }
+    }
+    if (cancelTailcat && tailcatActive) {
+        ConfirmDialog(
+            stringResource(R.string.ui_pair_tailcat_cancel_title),
+            stringResource(R.string.ui_pair_tailcat_cancel_help),
+            stringResource(R.string.ui_pair_tailcat_cancel_confirm),
+            onConfirm = {
+                cancelTailcat = false
+                if (leaveAfterCancel) backFromInvite() else app.accountless.cancelPairingInvitation()
+            },
+            onDismiss = { cancelTailcat = false },
+        )
+    }
+    LaunchedEffect(tailcatActive) {
+        if (!tailcatActive) cancelTailcat = false
     }
     if (needsScreenLock) {
         ConfirmDialog(
@@ -676,6 +718,7 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
         promptOwner {
             if (pairingView == view) {
                 verified = true
+                if (view == PairingView.TAILSCALE) requestedTailnetCode = true
                 renewal++
             }
         }
@@ -686,22 +729,22 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
         if (added == null) navigateBack() else onBack()
     }) { padding ->
         val pageModifier = Modifier.padding(padding)
+        if (view == PairingView.TAILSCALE) {
+            TailnetPairingContent(app, tailnet, pageModifier, added?.name, current, left, running, remoteEnabled,
+                problem != null, newCode, onBack)
+            return@SubScreen
+        }
+        if (view == PairingView.TAILCAT && verified && running) {
+            TailcatInviteContent(app, tailcatInvite, pageModifier, onDone = onBack,
+                onCancel = { requestCancelTailcat(leave = false) })
+            return@SubScreen
+        }
         var showCode by remember(view) { mutableStateOf(false) }
-        val inviteUri = remember(view, address, current, easytierCfg) {
-            val inv = current ?: return@remember null
-            val addr = address ?: return@remember null
-            if (inv.fingerprint.isEmpty()) return@remember null
-            when (view) {
-                PairingView.LAN -> "ddremote://lan?v=1&ip=$addr&key=${inv.fingerprint}&code=${inv.code}"
-                PairingView.EASYTIER -> {
-                    if (!easytierCfg.isConfigured) return@remember null
-                    val net = URLEncoder.encode(easytierCfg.networkName, "UTF-8")
-                    val sec = URLEncoder.encode(easytierCfg.networkSecret, "UTF-8")
-                    val peers = URLEncoder.encode(easytierCfg.peers.joinToString(","), "UTF-8")
-                    "ddremote://easytier?v=1&ip=$addr&key=${inv.fingerprint}&code=${inv.code}&net=$net&sec=$sec&peers=$peers"
-                }
-                null -> null
-            }
+        val inviteUri = remember(view, address, current, easytierConfig) {
+            val invite = current?.takeIf { it.fingerprint.isNotEmpty() } ?: return@remember null
+            val ip = address ?: return@remember null
+            if (view == PairingView.EASYTIER) easyTierInvitation(easytierConfig, ip, invite.fingerprint, invite.code)
+            else "ddremote://lan?v=1&ip=$ip&key=${invite.fingerprint}&code=${invite.code}"
         }
         val qrAvailable = inviteUri != null
         key(view) {
@@ -721,27 +764,17 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                         easytier.status != EasyTierState.Status.STARTING -> PrimaryActionButton(
                         stringResource(R.string.ui_pair_easytier_setup_btn),
                         onClick = {
-                            val cfg = app.easytier.ensureDefaultConfig()
-                            if (cfg == null || !app.easytier.updateConfig(cfg, enableAndStart = true)) {
-                                val problem = if (app.easytier.config.value.secretUnreadable) {
-                                    R.string.ui_easytier_secret_unreadable
-                                } else {
-                                    R.string.ui_easytier_save_failed
-                                }
-                                Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
-                            }
+                            val problem = turnOnEasyTier(app.easytier)
+                            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
                         },
                     )
-                    running && current != null -> {
-                        if (view == PairingView.EASYTIER && !showCode && left > 0 && inviteUri != null) {
-                            PrimaryActionButton(stringResource(R.string.ui_pair_easytier_copy_invite), onClick = {
-                                copy(context, inviteUri, R.string.easytier_config_copied, sensitive = true)
-                            })
-                            SecondaryButton(stringResource(R.string.ui_new_code), modifier = Modifier.fillMaxWidth(), onClick = newCode)
-                        } else {
-                            PairingCodeActions(current, left, showCode || !qrAvailable, newCode)
-                        }
+                    running && current != null && view == PairingView.EASYTIER && !showCode && left > 0 && inviteUri != null -> {
+                        PrimaryActionButton(stringResource(R.string.ui_pair_easytier_copy_invite), onClick = {
+                            copy(context, inviteUri, R.string.easytier_config_copied, sensitive = true)
+                        })
+                        SecondaryButton(stringResource(R.string.ui_new_code), modifier = Modifier.fillMaxWidth(), onClick = newCode)
                     }
+                    running && current != null -> PairingCodeActions(current, left, showCode || !qrAvailable, newCode)
                 }
             }) content@{
                 if (view == null) {
@@ -752,6 +785,14 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                     }
                     GroupTitle(stringResource(R.string.ui_network_cross_group), Modifier.padding(top = 22.dp))
                     Card {
+                        ListRow(stringResource(PairingView.TAILCAT.title), stringResource(R.string.ui_pair_tailcat_desc),
+                            leading = { IconTile(RemoteIcons.Link) }, minHeight = 64.dp,
+                            onClick = { pairingView = PairingView.TAILCAT }) { Chevron() }
+                        InsetDivider()
+                        ListRow(stringResource(PairingView.TAILSCALE.title), stringResource(R.string.ui_pair_account_desc),
+                            leading = { IconTile(RemoteIcons.Globe) }, minHeight = 64.dp,
+                            onClick = { pairingView = PairingView.TAILSCALE }) { Chevron() }
+                        InsetDivider()
                         ListRow(stringResource(PairingView.EASYTIER.title), stringResource(R.string.ui_pair_easytier_desc),
                             leading = { IconTile(RemoteIcons.Globe) }, minHeight = 64.dp,
                             onClick = { pairingView = PairingView.EASYTIER }) { Chevron() }
@@ -804,43 +845,29 @@ fun AddDeviceScreen(app: RemoteApp, onBack: () -> Unit) {
                         })
                     }
                 }
-                if (address == null) {
-                    if (view == PairingView.EASYTIER) {
-                        if (easytier.status == EasyTierState.Status.STARTING) {
-                            PairingWaitingStatus(R.string.easytier_starting)
-                        } else {
-                            GroupFooter(
-                                if (easytier.status == EasyTierState.Status.ERROR || !app.easytier.available) {
-                                    easyTierStatusText(easytier, app.easytier.enabled, easytierCfg.isConfigured)
-                                } else {
-                                    stringResource(R.string.ui_pair_easytier_need_config)
-                                },
-                                warning = easytier.status == EasyTierState.Status.ERROR || !app.easytier.available,
-                            )
-                        }
-                    } else {
-                        GroupFooter(stringResource(if (lan.enabled || requestedLan) R.string.ui_lan_pair_network else R.string.ui_lan_pair_hint))
+                if (address == null && view == PairingView.EASYTIER) {
+                    val failed = easytier.status == EasyTierState.Status.ERROR || !app.easytier.available
+                    when {
+                        easytier.status == EasyTierState.Status.STARTING -> PairingWaitingStatus(R.string.easytier_starting)
+                        failed -> GroupFooter(easyTierStatusText(easytier, app.easytier.enabled, easytierConfig.isConfigured), warning = true)
+                        else -> GroupFooter(stringResource(R.string.ui_pair_easytier_need_config))
                     }
+                    return@content
+                }
+                if (address == null) {
+                    GroupFooter(stringResource(if (lan.enabled || requestedLan) R.string.ui_lan_pair_network else R.string.ui_lan_pair_hint))
                     return@content
                 }
                 current ?: return@content
                 if (qrAvailable) PairingFormat(showCode, { showCode = it })
                 if (showCode || !qrAvailable) {
                     PairingCodeCard(current, left, address)
-                    if (view == PairingView.EASYTIER) {
-                        GroupFooter(stringResource(R.string.ui_pair_easytier_code_hint, easytierCfg.networkName, address))
-                    } else {
-                        GroupFooter(stringResource(R.string.ui_pair_code_instruction))
-                    }
+                    GroupFooter(if (view == PairingView.EASYTIER) {
+                        stringResource(R.string.ui_pair_easytier_code_hint, easytierConfig.networkName, address)
+                    } else stringResource(R.string.ui_pair_code_instruction))
                 } else if (inviteUri != null) {
-                    PairingQrCard(
-                        inviteUri = inviteUri,
-                        left = left,
-                        instruction = stringResource(
-                            if (view == PairingView.EASYTIER) R.string.ui_pair_easytier_qr_hint
-                            else R.string.ui_pair_qr_instruction,
-                        ),
-                    )
+                    PairingQrCard(inviteUri, left, stringResource(
+                        if (view == PairingView.EASYTIER) R.string.ui_pair_easytier_qr_hint else R.string.ui_pair_qr_instruction))
                 }
                 if (left > 0) {
                     Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
@@ -874,6 +901,104 @@ private fun PairingPage(
 }
 
 @Composable
+private fun TailnetPairingContent(
+    app: RemoteApp,
+    tailnet: TailnetState,
+    modifier: Modifier,
+    addedName: String?,
+    invitation: Sessions.Invitation?,
+    left: Long,
+    running: Boolean,
+    remoteEnabled: Boolean,
+    startupFailed: Boolean,
+    onNewCode: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val context = LocalContext.current
+    val manager = app.tailnet
+    val signedIn = tailnet.status == TailnetState.Status.RUNNING
+    val needsApproval = tailnet.status == TailnetState.Status.NEEDS_APPROVAL
+    val starting = tailnet.status == TailnetState.Status.STARTING
+    val loginUrl = tailnet.loginUrl.takeIf { tailnet.status == TailnetState.Status.NEEDS_LOGIN }
+    var openBrowser by remember { mutableStateOf(false) }
+    var browserFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(tailnet.status, loginUrl, openBrowser) {
+        if (!openBrowser) return@LaunchedEffect
+        if (loginUrl != null) {
+            openBrowser = false
+            browserFailed = !openUrl(context, loginUrl)
+        } else if (signedIn || needsApproval || tailnet.status == TailnetState.Status.ERROR ||
+            tailnet.status == TailnetState.Status.UNAVAILABLE) {
+            openBrowser = false
+        }
+    }
+    val ready = signedIn && tailnet.online && !tailnet.tagged && tailnet.address != null
+    PairingPage(modifier, actions = {
+        when {
+            addedName != null -> PrimaryActionButton(stringResource(R.string.ui_done), onClick = onDone)
+            signedIn && !remoteEnabled -> PrimaryActionButton(stringResource(R.string.ui_turn_on_now), onClick = { app.sessions.setEnabled(true) })
+            ready && running && invitation != null -> PairingCodeActions(invitation, left, showCode = true, onNewCode = onNewCode)
+            ready && running -> PrimaryActionButton(stringResource(R.string.ui_pair_account_create_code), onClick = onNewCode)
+            !signedIn && !needsApproval && manager.available -> PrimaryActionButton(
+                stringResource(R.string.ui_pair_account_sign_in_action), enabled = !starting && !openBrowser, onClick = {
+                    browserFailed = false
+                    openBrowser = true
+                    if (loginUrl == null) {
+                        if (tailnet.status == TailnetState.Status.ERROR) manager.stop()
+                        if (manager.enabled) manager.start() else manager.enabled = true
+                    }
+                },
+            )
+        }
+    }) {
+        val status = if (tailnet.status == TailnetState.Status.NEEDS_LOGIN && loginUrl == null && !openBrowser)
+            stringResource(R.string.ui_tailnet_off) else tailnetStatusText(tailnet, manager.enabled)
+        Card {
+            Row(Modifier.fillMaxWidth().padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconTile(RemoteIcons.Globe)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(status, style = MaterialTheme.typography.titleMedium, color = Ink.primary)
+                    if (tailnet.accountSummary.isNotEmpty() && (signedIn || needsApproval)) {
+                        Text(tailnet.accountSummary, style = MaterialTheme.typography.bodyMedium, color = Ink.secondary)
+                    }
+                }
+                if (starting || openBrowser) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ink.secondary)
+            }
+        }
+        if (browserFailed) GroupFooter(stringResource(R.string.ui_pair_account_browser_failed), warning = true)
+        if (addedName != null) {
+            Spacer(Modifier.height(12.dp))
+            PairingAdded(addedName)
+            return@PairingPage
+        }
+        when {
+            needsApproval -> GroupFooter(stringResource(R.string.ui_tailnet_approval_note), warning = true)
+            signedIn && tailnet.tagged -> GroupFooter(stringResource(R.string.ui_tailnet_tagged_note), warning = true)
+            signedIn && !tailnet.online -> GroupFooter(stringResource(R.string.ui_tailnet_reconnecting_note), warning = true)
+            ready -> GroupFooter(stringResource(R.string.ui_pair_account_controller_hint))
+            signedIn -> GroupFooter(stringResource(R.string.tailnet_starting))
+            !starting && !openBrowser && manager.available -> GroupFooter(stringResource(R.string.ui_pair_account_sign_in_here))
+        }
+        if (signedIn) {
+            when {
+                !remoteEnabled -> GroupFooter(stringResource(R.string.ui_add_remote_off))
+                !running && startupFailed -> GroupFooter(stringResource(R.string.ui_add_not_on), warning = true)
+                !running -> Box(Modifier.padding(top = 12.dp)) { PairingWaitingStatus(R.string.ui_add_needs_on) }
+                ready && invitation != null -> {
+                    Spacer(Modifier.height(16.dp))
+                    PairingCodeCard(invitation, left)
+                    if (left > 0) {
+                        GroupFooter(stringResource(R.string.ui_pair_code_instruction))
+                        Box(Modifier.padding(top = 12.dp)) { PairingWaitingStatus(R.string.ui_add_waiting) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PairingAdded(name: String) {
     Card {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -895,6 +1020,169 @@ private fun PairingFormat(showCode: Boolean, onSelect: (Boolean) -> Unit, codeLa
         onSelect = { onSelect(it == 1) },
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
     )
+}
+
+@Composable
+private fun TailcatInviteContent(
+    app: RemoteApp,
+    invite: TailcatInvitations.View,
+    modifier: Modifier,
+    onDone: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val context = LocalContext.current
+    val manager = app.accountless
+    val tailcat by manager.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var showCode by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    fun createInvitation() {
+        if (creating) return
+        creating = true
+        showCode = false
+        scope.launch {
+            val pin = withContext(Dispatchers.IO) {
+                runCatching { com.ybblab.ddremote.TlsIdentity.publicKeySha256(context) }.getOrDefault("")
+            }
+            manager.startPairingInvitation(pin)
+            creating = false
+        }
+    }
+    val phase = if (creating) TailcatInvitations.Phase.STARTING else invite.phase
+    val canInvite = tailcat.status == TailnetState.Status.RUNNING || phase == TailcatInvitations.Phase.COMPLETE
+    PairingPage(modifier, actions = {
+        if (!canInvite) {
+            if (manager.available && tailcat.status != TailnetState.Status.STARTING) {
+                PrimaryActionButton(stringResource(if (manager.enabled) R.string.ui_retry else R.string.ui_setup_tailcat_enable), onClick = {
+                    if (tailcat.status == TailnetState.Status.ERROR) manager.stop()
+                    manager.enabled = true
+                    manager.start()
+                })
+            }
+        } else {
+            when (phase) {
+                TailcatInvitations.Phase.IDLE, TailcatInvitations.Phase.UNAVAILABLE, TailcatInvitations.Phase.EXPIRED ->
+                    PrimaryActionButton(stringResource(R.string.ui_pair_tailcat_create), onClick = ::createInvitation)
+                TailcatInvitations.Phase.STARTING -> Unit
+                TailcatInvitations.Phase.READY -> {
+                    if (showCode) PrimaryActionButton(stringResource(R.string.ui_pair_tailcat_copy), onClick = {
+                        copy(context, invite.invitation, R.string.ui_copied, sensitive = true)
+                    })
+                    SecondaryButton(stringResource(R.string.ui_pair_tailcat_cancel), modifier = Modifier.fillMaxWidth(), onClick = onCancel)
+                }
+                TailcatInvitations.Phase.PENDING, TailcatInvitations.Phase.APPROVED -> {
+                    if (phase == TailcatInvitations.Phase.PENDING) {
+                        PrimaryActionButton(stringResource(R.string.ui_pair_tailcat_approve), onClick = {
+                            manager.invitations.approve(invite.requestId)
+                        })
+                    }
+                    SecondaryButton(stringResource(R.string.ui_pair_tailcat_cancel), modifier = Modifier.fillMaxWidth(), onClick = onCancel)
+                }
+                TailcatInvitations.Phase.COMPLETE -> {
+                    PrimaryActionButton(stringResource(R.string.ui_done), onClick = onDone)
+                    SecondaryButton(stringResource(R.string.ui_pair_tailcat_create), modifier = Modifier.fillMaxWidth(), onClick = ::createInvitation)
+                }
+            }
+        }
+    }) content@{
+        if (!canInvite) {
+            when {
+                tailcat.status == TailnetState.Status.STARTING -> PairingWaitingStatus(R.string.accountless_starting)
+                tailcat.status == TailnetState.Status.ERROR || !manager.available ->
+                    GroupFooter(stringResource(R.string.accountless_unavailable), warning = true)
+                else -> GroupFooter(stringResource(R.string.ui_pair_tailcat_wait))
+            }
+            return@content
+        }
+        when (phase) {
+            TailcatInvitations.Phase.IDLE, TailcatInvitations.Phase.UNAVAILABLE, TailcatInvitations.Phase.EXPIRED -> {
+                val description = when (phase) {
+                    TailcatInvitations.Phase.UNAVAILABLE -> if (invite.reason == TailcatInvitations.CancelReason.NETWORK_CHANGED) {
+                        R.string.ui_pair_tailcat_network_changed
+                    } else R.string.ui_pair_tailcat_failed
+                    TailcatInvitations.Phase.EXPIRED -> R.string.ui_pair_tailcat_expired
+                    else -> R.string.ui_pair_tailcat_invite_help
+                }
+                TailcatPairingCard(RemoteIcons.Link, R.string.ui_pair_tailcat_invite_title, description)
+            }
+            TailcatInvitations.Phase.STARTING -> {
+                val message = when (if (creating) TailcatInvitations.PrepareStage.NONE else invite.stage) {
+                    TailcatInvitations.PrepareStage.FETCHING_RELAYS -> R.string.ui_pair_tailcat_fetching_relays
+                    TailcatInvitations.PrepareStage.SELECTING_RELAY -> R.string.ui_pair_tailcat_selecting_relay
+                    TailcatInvitations.PrepareStage.STARTING_RELAY -> R.string.ui_pair_tailcat_starting_relay
+                    TailcatInvitations.PrepareStage.NONE -> R.string.ui_pair_tailcat_preparing
+                }
+                TailcatPairingCard(RemoteIcons.Link, R.string.ui_pair_tailcat_invite_title) {
+                    PairingWaitingStatus(message)
+                }
+            }
+            TailcatInvitations.Phase.READY -> {
+                PairingFormat(showCode, { showCode = it }, codeLabel = R.string.ui_pair_tailcat_code)
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (showCode) {
+                            IconTile(RemoteIcons.Link, size = 44.dp)
+                            InfoPanel {
+                                Text(invite.invitation, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = Ink.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(12.dp))
+                            }
+                        } else {
+                            val qr = remember(invite.invitation) { generateQrBitmap(invite.invitation).asImageBitmap() }
+                            Image(qr, contentDescription = stringResource(R.string.ui_pair_show_qr),
+                                modifier = Modifier.widthIn(max = 220.dp).fillMaxWidth().aspectRatio(1f).clip(AppShapes.Control))
+                        }
+                        val help = if (showCode) R.string.ui_pair_tailcat_code_help else R.string.ui_pair_tailcat_qr_help
+                        Text(stringResource(help), style = MaterialTheme.typography.bodyMedium, color = Ink.secondary,
+                            textAlign = TextAlign.Center)
+                        PairingWaitingStatus(R.string.ui_pair_tailcat_wait_request)
+                    }
+                }
+            }
+            TailcatInvitations.Phase.PENDING, TailcatInvitations.Phase.APPROVED -> {
+                val approved = phase == TailcatInvitations.Phase.APPROVED
+                val title = if (approved) R.string.ui_pair_tailcat_approved_title else R.string.ui_pair_tailcat_verify_title
+                TailcatPairingCard(RemoteIcons.Shield, title) {
+                    Text(invite.controller.ifBlank { stringResource(R.string.ui_pair_tailcat_controller) },
+                        style = MaterialTheme.typography.bodySmall, color = Ink.secondary, textAlign = TextAlign.Center)
+                    InfoPanel {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.ui_pair_tailcat_verify_code),
+                                style = MaterialTheme.typography.labelMedium, color = Ink.secondary)
+                            Text(invite.verification,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = Ink.primary, textAlign = TextAlign.Center)
+                        }
+                    }
+                    if (approved) PairingWaitingStatus(R.string.ui_pair_tailcat_approved)
+                    else Text(stringResource(R.string.ui_pair_tailcat_verify), style = MaterialTheme.typography.bodyMedium,
+                        color = Ink.secondary, textAlign = TextAlign.Center)
+                }
+            }
+            TailcatInvitations.Phase.COMPLETE -> TailcatPairingCard(RemoteIcons.CheckCircle, R.string.ui_pair_tailcat_complete)
+        }
+    }
+}
+
+@Composable
+private fun TailcatPairingCard(
+    icon: ImageVector,
+    title: Int,
+    description: Int? = null,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    Card {
+        Column(Modifier.fillMaxWidth().padding(20.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(icon, size = 44.dp, symbolSize = 22.dp)
+            Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = Ink.primary, textAlign = TextAlign.Center)
+            if (description != null) Text(stringResource(description), style = MaterialTheme.typography.bodyMedium,
+                color = Ink.secondary, textAlign = TextAlign.Center)
+            content()
+        }
+    }
 }
 
 @Composable
@@ -932,9 +1220,7 @@ private fun PairingQrCard(inviteUri: String, left: Long, instruction: String) {
             Text(instruction, style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center, color = Ink.secondary)
             if (left > 0) {
-                val bitmap = remember(inviteUri) {
-                    generateQrBitmap(inviteUri).asImageBitmap()
-                }
+                val bitmap = remember(inviteUri) { generateQrBitmap(inviteUri).asImageBitmap() }
                 Image(bitmap, contentDescription = stringResource(R.string.ui_pair_show_qr),
                     modifier = Modifier.padding(top = 12.dp).size(216.dp))
             }

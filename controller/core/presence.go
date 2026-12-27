@@ -8,17 +8,27 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
+
+	"tailscale.com/net/tsaddr"
 )
 
 const presenceLease = 15 * time.Second
+const tailcatPresenceLease = 30 * time.Second
 const presenceInterval = 5 * time.Second
 const presenceRefreshWait = 10 * time.Second
 
-func presenceLeaseFor(_ string) time.Duration {
+func presenceLeaseFor(ip string) time.Duration {
+	addr, _ := netip.ParseAddr(ip)
+	if accountlessPrefix.Contains(addr) {
+		// Exceeds presenceTimeout(14s) + presenceInterval(5s) so a consistently slow Tailcat device stays online.
+		return tailcatPresenceLease
+	}
 	return presenceLease
 }
 
@@ -224,7 +234,12 @@ func (h *hub) watchPresence(ctx context.Context, targets func() []string, check 
 	}
 }
 
-func presenceTimeout(_ string) time.Duration {
+func presenceTimeout(ip string) time.Duration {
+	addr, _ := netip.ParseAddr(ip)
+	if accountlessPrefix.Contains(addr) {
+		// Covers a 3s fast dial, Tailcat's 10s meow Ping, and TCP/TLS overhead on weak links.
+		return 14 * time.Second
+	}
 	return 6 * time.Second
 }
 
@@ -249,7 +264,7 @@ func (ps *proxySet) presenceTargets() []string {
 	ps.mu.Unlock()
 	ps.hub.mu.Lock()
 	phones := ps.hub.phonesLocked()
-	meshState := ps.hub.state["state"]
+	tailnet, easytier := ps.hub.state["state"], ps.hub.easytierState["state"]
 	ps.hub.mu.Unlock()
 	active := make(map[string]bool, len(phones))
 	for _, p := range phones {
@@ -262,12 +277,34 @@ func (ps *proxySet) presenceTargets() []string {
 		if ps.tokens != nil && ps.tokens.get(pin) == "" {
 			continue
 		}
-		isMesh := ps.easytier != nil && ps.easytier.OwnsIP(addr) && (meshState == "starting" || meshState == "running")
-		if active[ip] || ps.hub.localRoute(addr) || isMesh {
+		if ps.hub.easyTierRoute(addr) {
+			if active[ip] || easytier == "starting" || easytier == "running" {
+				targets = append(targets, ip)
+			}
+			continue
+		}
+		if active[ip] || ps.hub.localRoute(addr) || (tsaddr.IsTailscaleIP(addr) && (tailnet == "starting" || tailnet == "running")) {
 			targets = append(targets, ip)
 		}
 	}
 	return targets
+}
+
+func (ps *proxySet) tailcatSessionRecentlyActive(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !accountlessPrefix.Contains(addr) || ps.accountless == nil {
+		return false
+	}
+	ps.mu.Lock()
+	p := ps.byIP[addr]
+	ps.mu.Unlock()
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	active := p.active > 0
+	p.mu.Unlock()
+	return active && ps.accountless.recentlyReceived(ip)
 }
 
 // Ask only previously paired hosts. The response carries no device metadata and renews no remote session.
@@ -276,6 +313,10 @@ func (ps *proxySet) checkPresence(ctx context.Context, ip string) presenceResult
 	token := ps.tokens.get(pin)
 	if token == "" {
 		return presenceUnpaired
+	}
+	// Avoid opening a fresh TLS handshake every 5s over a relayed Tailcat tunnel while an active session receives traffic.
+	if ps.tailcatSessionRecentlyActive(ip) {
+		return presenceConfirmed
 	}
 	result := ps.awaitPresence(ctx, ip, pin, token)
 	if ps.pinFor(ip) != pin || ps.tokens.get(pin) != token {
@@ -297,7 +338,7 @@ func (ps *proxySet) awaitPresence(ctx context.Context, ip, pin, token string) pr
 }
 
 func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) presenceResult {
-	_, target, err := phoneTarget(ip)
+	addr, target, err := phoneTarget(ip)
 	if err != nil {
 		return presenceRejected
 	}
@@ -308,7 +349,14 @@ func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) pr
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	transport := &http.Transport{
-		DialContext: ps.dial,
+		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			if ps.dialFn == nil && ps.accountless != nil && accountlessPrefix.Contains(addr) {
+				port, _ := strconv.ParseUint(target.Port(), 10, 16)
+				// The transport may detach a dial from its request. Keep presence retries within this probe's budget.
+				return ps.accountless.dialPresence(ctx, ip, uint16(port))
+			}
+			return ps.dial(dialCtx, network, address)
+		},
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12, InsecureSkipVerify: true,
 			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {

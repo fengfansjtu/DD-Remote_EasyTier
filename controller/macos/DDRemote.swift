@@ -877,6 +877,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             let path = url.standardized.path
             return path == "/fengfansjtu/DD-Remote_EasyTier" || path.hasPrefix("/fengfansjtu/DD-Remote_EasyTier/")
         }
+        if host == "login.tailscale.com" || host.hasSuffix(".tailscale.com") { return true }
         return false
     }
 
@@ -1068,7 +1069,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             }
         case "lan_qr_read":
             guard let request = body["request"] as? Int, let channel = body["channel"] as? String,
-                  ["lan", "easytier"].contains(channel) else { return }
+                  ["lan", "tailcat", "easytier"].contains(channel) else { return }
             let prefix = "ddremote://\(channel)?"
             switch body["source"] as? String {
             case "camera": startPairingCamera(request: request, prefix: prefix)

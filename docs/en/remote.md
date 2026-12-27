@@ -26,15 +26,22 @@ through its notification. Controllers share one core and one set of pages across
 
 - **Local network.** Enable local access on the Android host. On the same Wi-Fi, scan the host's
   QR code or confirm the device verification code before entering a one-time pairing code.
-- **EasyTier cross-network mesh.** Both Android Host and Controller bundle `easytier-helper`
-  (`ddremote-easytier` on desktop, `libeasytier.so` on Android), running in pure userspace
-  (`no_tun = true`, `use_smoltcp = true`, no root or VPN slot). Configure the same EasyTier
-  `networkName`, `networkSecret`, and peer servers (defaults to Mainland China public nodes
-  `tcp://183.230.36.171:11010`, `tcp://et1.fuis.top:11010`, `tcp://easytier.weiai.org.cn:11010`,
-  `wss://bja-etpbc.teleseon.cn`), or scan/paste a `ddremote://easytier?...` invite link to join
-  the mesh and complete SPKI-pinned pairing.
+- **Tailcat.** In Add device on Android, choose No sign-in and create a one-time invitation.
+  Scan or paste it on the controller. Compare the short verification code on both devices and
+  approve the request on Android. The controller can connect across networks without signing in.
+  A public relay carries encrypted traffic when a direct connection is unavailable.
+- **Tailscale account.** Sign in to the same account on both devices through the built-in client.
+  The Android host admits devices owned by that account. Shared-in, tagged and other users'
+  nodes are refused. Complete pairing and verify the host key on first connection.
+- **EasyTier (optional).** Enter the same network name and secret on both devices, or create an
+  invitation under Add device on Android and scan or paste the `ddremote://easytier?...` link on
+  the controller to join and pair against the host's key. The invitation contains the network
+  secret, so send it only to your own controller. EasyTier runs in userspace (`no_tun`, `smoltcp`)
+  and denies access by default: the Android host opens only port 47820 to the network, a controller
+  opens none, and neither forwards traffic for other members. The Tailscale and EasyTier helpers
+  each use their own key to reach the host's local server, which tells the two apart.
 
-The controller can recover after a network switch. **Local network and EasyTier share the same pairing trust**: controllers pin the Android host's TLS public key and pairing token rather than a single route, so once paired, Local network (including manual IP pairing) and EasyTier mesh reuse the same trust and access password. Connections automatically prefer Local network → direct WebRTC / EasyTier P2P → EasyTier encrypted relay. Direct and relayed paths may differ in latency and throughput.
+The controller can recover after a network switch. **All connection methods share the same pairing trust**: controllers pin the Android host's TLS public key and pairing token rather than a single route, so once paired, Local network, Tailcat, Tailscale, and EasyTier reuse the same trust and access password. Connections automatically prefer Local network → direct WebRTC P2P → Tailcat / Tailscale / EasyTier encrypted relay. Direct and relayed paths may differ in latency and throughput.
 
 ![Local, direct and relayed connections](../../assets/images/network-paths.en.svg)
 

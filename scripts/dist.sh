@@ -29,6 +29,7 @@ what=${1:-all}
 mkdir -p "$out"
 
 android() {
+  "$root/scripts/build-tsnet.sh"
   "$root/scripts/build-easytier.sh" android
   if [ -n "${DDREMOTE_KEYSTORE:-}" ]; then
     (cd "$root/host/android" && ./gradlew -q :app:assembleRelease)

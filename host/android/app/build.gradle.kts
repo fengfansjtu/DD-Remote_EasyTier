@@ -16,7 +16,7 @@ android {
         minSdk = 33
         resourceConfigurations += listOf("en", "zh")
         targetSdk = 35
-        versionCode = 13
+        versionCode = 14
         // One version for every platform, kept in the repository's VERSION file.
         versionName = rootProject.file("../../VERSION").readText().trim()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -68,11 +68,12 @@ val copyControllerAssets = tasks.register<Copy>("copyControllerAssets") {
     into(controllerAssets.map { it.dir("controller") })
 }
 android.sourceSets.getByName("main").assets.srcDir(controllerAssets)
-// Licences for what the APK ships: the repository's own, the texts in LICENSES/, and the EasyTier helper's modules.
+// Licences for what the APK ships: the repository's own, the texts in LICENSES/, and the Tailscale and EasyTier helpers' modules.
 val licenseAssets = layout.buildDirectory.dir("generated/licenseAssets")
 val copyLicenseAssets = tasks.register<Copy>("copyLicenseAssets") {
     from(rootProject.file("../../LICENSE"), rootProject.file("../../NOTICE"))
     from(rootProject.file("../../LICENSES")) { exclude("NSIS-Zlib.txt") }
+    from(rootProject.file("tsnet/THIRD_PARTY_LICENSES.txt")) { rename { "tsnet-THIRD_PARTY_LICENSES.txt" } }
     from(rootProject.file("../../easytier-helper/THIRD_PARTY_LICENSES.txt")) { rename { "easytier-THIRD_PARTY_LICENSES.txt" } }
     into(licenseAssets.map { it.dir("licenses") })
 }

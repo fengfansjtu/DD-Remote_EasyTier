@@ -386,7 +386,8 @@ static gboolean allowed_external(const char *uri) {
   gboolean has_traversal = strstr(lower_uri, "/..") != NULL || strstr(lower_uri, "%2e") != NULL;
   gboolean ok = g_strcmp0(host, "dd-remote.ybblab.com") == 0 ||
                 (g_strcmp0(host, "github.com") == 0 && !has_traversal &&
-                 (g_strcmp0(path, "/fengfansjtu/DD-Remote_EasyTier") == 0 || g_str_has_prefix(path, "/fengfansjtu/DD-Remote_EasyTier/")));
+                 (g_strcmp0(path, "/fengfansjtu/DD-Remote_EasyTier") == 0 || g_str_has_prefix(path, "/fengfansjtu/DD-Remote_EasyTier/"))) ||
+                g_strcmp0(host, "login.tailscale.com") == 0 || g_str_has_suffix(host, ".tailscale.com");
   g_free(lower_uri);
   g_free(host);
   g_uri_unref(u);

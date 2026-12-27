@@ -8,6 +8,17 @@
 DD远程 的重要变更记录在这里，以英文版为准。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.1-easytier.2] - 2026-12-28
+
+- **恢复原版的 Tailscale 组网。** Tailscale 账号登录和 Tailcat 免登录配对与上游 0.4.1 保持一致，EasyTier 改为额外的可选方式。局域网、Tailcat、Tailscale、EasyTier 可以同时开启，共用同一份配对记录。升级后原有的 EasyTier 网络和配对保持不变，Tailscale 与 Tailcat 默认关闭。
+- **安全修复，建议尽快更新两端。** 在 0.4.1-easytier.1 及更早版本中，已加入你的 EasyTier 网络的设备，可以访问网内 Android 设备和控制端电脑上仅供本机使用的服务，也能借道访问它们所在局域网的其他设备。现在 Android 设备只对网内开放 DD远程 的端口，控制端不开放任何端口，也不再替其他设备转发流量。
+- 如果你曾借用这个网络访问同一设备上的其他服务（例如 SSH），更新后将无法继续使用，请为它单独运行 EasyTier。
+- 控制端切换网络后，EasyTier 连接约 7 秒即可恢复，此前需要约 1 分钟。
+- EasyTier 邀请配对会等到 Android 设备上线后再连接，配对失败的地址不再被记住。
+- 修复 EasyTier 网络内手动输入地址和配对码时无法连接的问题。
+- 界面会区分连接来自 Tailscale 还是 EasyTier。iPhone 和 iPad 控制端可使用 Tailscale 与 Tailcat，不包含 EasyTier。
+- macOS 安装包改在 Intel 构建机上生成，仍同时支持 Apple 芯片和 Intel。
+
 ## [0.4.1-easytier.1] - 2026-12-28
 
 - **安全修复，建议尽快更新。** 0.4.1-easytier 给所有用户预填了同一组公开的 EasyTier 网络名称和密钥，任何人都能加入这个网络，并可能访问网内 Android 设备和控制端电脑上仅供本机使用的 TCP 服务。现在每台 Android 设备首次启用时生成自己的随机密钥，公共密钥在两端都不能再使用。

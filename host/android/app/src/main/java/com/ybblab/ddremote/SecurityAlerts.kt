@@ -216,7 +216,8 @@ object SecurityAlerts {
         val routeLabel = when (route) {
             RemoteHttpServer.Route.LAN -> context.getString(R.string.ui_route_lan)
             RemoteHttpServer.Route.DIRECT -> context.getString(R.string.ui_route_p2p)
-            else -> context.getString(R.string.ui_route_easytier)
+            RemoteHttpServer.Route.EASYTIER -> context.getString(R.string.ui_route_easytier)
+            else -> context.getString(R.string.ui_route_tailnet)
         }
         val disconnect = Intent(context, RemoteService::class.java)
             .setAction(RemoteService.ACTION_DISCONNECT)
