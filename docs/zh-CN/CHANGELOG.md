@@ -17,7 +17,7 @@ DD远程 的重要变更记录在这里，以英文版为准。格式参照 [Kee
 - EasyTier 邀请配对会等到 Android 设备上线后再连接，配对失败的地址不再被记住。
 - 修复 EasyTier 网络内手动输入地址和配对码时无法连接的问题。
 - 界面会区分连接来自 Tailscale 还是 EasyTier。iPhone 和 iPad 控制端可使用 Tailscale 与 Tailcat，不包含 EasyTier。
-- macOS 安装包改在 Intel 构建机上生成，仍同时支持 Apple 芯片和 Intel。
+- macOS 安装包可以在 Intel 或 Apple 芯片的构建机上生成，两种情况都同时支持 Apple 芯片和 Intel。
 
 ## [0.4.1-easytier.1] - 2026-12-28
 

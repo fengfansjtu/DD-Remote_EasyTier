@@ -19,6 +19,8 @@
 
 macOS 和 Windows 控制端没有先构建 EasyTier 组件时仍可编译，但不包含 EasyTier。iOS 控制端不包含 EasyTier。
 
+推送 `v*` 标签后，GitHub Actions 会构建并发布各平台安装包。GitHub 的 macOS 构建机经常不够用，发布时可能缺少 DMG。这时在 Actions 页面运行 “Add macOS DMG to a release”，即可把 DMG 补进已有的发布，其他安装包不变。
+
 Android 构建使用 Gradle Wrapper。请配置 `ANDROID_HOME`，或在 Android 工程中使用本机的 `local.properties` 指向 SDK。安卓 APK 位于对应模块的 `app/build/outputs/apk/`，其他本地控制端产物位于 `build/`。
 
 新版 Android 被控端和控制端 APK 提供 `arm64-v8a` 和 `x86_64`。仅支持 32 位应用的 Android 系统无法安装或升级到这些 APK。

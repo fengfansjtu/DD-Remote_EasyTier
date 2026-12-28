@@ -301,58 +301,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # macos-26 jobs (Apple silicon) were cancelled while waiting for a runner from 2026-12-22 on. Both CPUs are
-    # cross-compiled here, so an Intel runner builds the same universal app.
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: arduino/setup-protoc@v3
-        with:
-          version: "29.x"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: controller/core/go.mod
-          cache-dependency-path: controller/core/go.sum
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: easytier-helper
-
-      - name: Build macOS universal EasyTier helper and Controller DMG
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-        run: |
-          cargo build --manifest-path easytier-helper/Cargo.toml --release --target aarch64-apple-darwin
-          cargo build --manifest-path easytier-helper/Cargo.toml --release --target x86_64-apple-darwin
-          mkdir -p build/easytier
-          lipo -create \
-            easytier-helper/target/aarch64-apple-darwin/release/easytier-helper \
-            easytier-helper/target/x86_64-apple-darwin/release/easytier-helper \
-            -output build/easytier/ddremote-easytier
-          chmod 0755 build/easytier/ddremote-easytier
-
-          version=$(tr -d '[:space:]' < VERSION)
-          scripts/build-macos.sh
-          mkdir -p out
-          stage=$(mktemp -d)
-          trap 'rm -rf "$stage"' EXIT
-          cp -R build/macos/DD-Remote.app "$stage/"
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -quiet -volname "DD-Remote" -srcfolder "$stage" -format UDZO \
-            "out/DD-Remote-Controller-${version}-macos-universal.dmg"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-universal
-          path: out/DD-Remote-Controller-*-macos-universal.dmg
-          if-no-files-found: error
+    uses: ./.github/workflows/macos-build.yml
 
   release:
     needs: [android, linux, windows, macos]
@@ -363,8 +312,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # All packages, but not the macos-build-* DMGs that macos-universal was picked from.
       - uses: actions/download-artifact@v4
         with:
+          pattern: "{android-apks,linux-*,windows-*,macos-universal}"
           merge-multiple: true
           path: dist
 

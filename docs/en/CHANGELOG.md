@@ -17,7 +17,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Pairing with an EasyTier invitation waits until the Android device is online, and an address that failed to pair is no longer remembered.
 - Fixed connecting by typing an address and pairing code inside an EasyTier network.
 - The apps now show whether a connection comes through Tailscale or EasyTier. The iPhone and iPad controller offers Tailscale and Tailcat, but not EasyTier.
-- The macOS package is now built on an Intel machine. It still runs on both Apple silicon and Intel.
+- The macOS package can now be built on an Intel or an Apple silicon machine. Either way it runs on both.
 
 ## [0.4.1-easytier.1] - 2026-12-28
 

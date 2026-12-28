@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: 2026 ybblab
+# SPDX-License-Identifier: Apache-2.0
+#
+# Adds the macOS DMG to a release that was published without one because GitHub had no macOS runner available.
+# Builds the release's own tag, then uploads the DMG with new SHA256SUMS and release.json. The other packages stay as
+# they are.
+name: Add macOS DMG to a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to the latest release)"
+        required: false
+        default: ""
+      runner:
+        description: "macOS runner type"
+        type: choice
+        default: all
+        options:
+          - all
+          - macos-26-intel
+          - macos-26
+          - macos-15-intel
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-dmg
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - name: Find the release
+        id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(gh release view ${INPUT_TAG:+"$INPUT_TAG"} --json tagName --jq .tagName)
+          echo "Adding the DMG to $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: tag
+    uses: ./.github/workflows/macos-build.yml
+    with:
+      ref: refs/tags/${{ needs.tag.outputs.tag }}
+      runners: ${{ inputs.runner != 'all' && format('["{0}"]', inputs.runner) || '' }}
+
+  publish:
+    needs: [tag, macos]
+    # Also runs when some runner types were unavailable; without any DMG the download below fails.
+    if: ${{ !cancelled() && needs.tag.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-universal
+          path: dmg
+
+      - name: Add the DMG, SHA256SUMS and release.json to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          gh release download "$TAG" --dir dist
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          rm dist/SHA256SUMS dist/release.json
+          cp dmg/*.dmg dist/
+          (
+            cd dist
+            files=$(find . -maxdepth 1 -type f ! -name SHA256SUMS -exec basename {} \; | sort)
+            printf '%s\n' "$files" | xargs sha256sum > SHA256SUMS
+          )
+          python3 scripts/release-manifest.py . dist
+          test -s dist/release.json
+          gh release upload "$TAG" dist/*.dmg dist/SHA256SUMS dist/release.json --clobber

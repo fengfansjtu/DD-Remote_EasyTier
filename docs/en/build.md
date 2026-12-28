@@ -19,6 +19,8 @@ Run these commands from the repository root. The Go modules specify the toolchai
 
 The macOS and Windows controllers also build without the EasyTier helper, but then leave EasyTier out. The iOS controller does not include it.
 
+Pushing a `v*` tag makes GitHub Actions build and publish the packages for each platform. GitHub is often short of macOS machines, so a release may come out without the DMG. In that case, run "Add macOS DMG to a release" on the Actions page: it adds the DMG to the existing release and leaves the other packages as they are.
+
 The Android builds use the Gradle Wrapper. Set `ANDROID_HOME` or point the project's local `local.properties` at the installed SDK. Android APKs are under the corresponding module's `app/build/outputs/apk/`. Other local controller builds are under `build/`.
 
 New Android Host and Controller APKs include `arm64-v8a` and `x86_64`. Android systems that only run 32-bit apps cannot install or upgrade to these APKs.
