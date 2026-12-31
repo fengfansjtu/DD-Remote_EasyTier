@@ -1319,7 +1319,7 @@ class RemoteHttpServer(
             return
         }
         if (request.path == "/ws/video") {
-            handleVideoSocket(socket, reader, output, token, auth.optString("session"), admission, lanEntry)
+            handleVideoSocket(socket, reader, output, token, auth.optString("session"), tunnel, admission, lanEntry)
             return
         }
         val assistGrant = if (wantsAssist) auth.optString("assistGrant") else ""
@@ -1504,11 +1504,12 @@ class RemoteHttpServer(
         output: BufferedOutputStream,
         token: String,
         id: String,
+        tunnel: Route?,
         admission: ConnectionAdmission,
         lanEntry: LanListener?,
     ) {
         val connection = WsConnection(socket, output)
-        val session = wsSessions.firstOrNull { it.id == id && it.token == token && it.lanEntry === lanEntry && !it.closed }
+        val session = wsSessions.firstOrNull { it.id == id && it.token == token && it.sameRoute(tunnel, lanEntry) && !it.closed }
         if (session == null || !session.acceptsTraffic) {
             connection.closeWithCode(4002, "session_unavailable")
             return
@@ -1529,7 +1530,7 @@ class RemoteHttpServer(
         admission.release()
         socket.soTimeout = VIDEO_IDLE_TIMEOUT_MS
         socket.sendBufferSize = 64 * 1024
-        if (!session.attachVideo(connection, lanEntry)) return
+        if (!session.attachVideo(connection, tunnel, lanEntry)) return
         try {
             connection.enqueueText("{\"type\":\"media_ok\"}")
             connection.startWriter("remote-ws-video")
@@ -3248,10 +3249,10 @@ class RemoteHttpServer(
         /** Whether this viewer has a picture of the screen; until then it gets the latest frame as one. */
         @Volatile var pictureShown = false
 
-        fun attachVideo(connection: WsConnection, entry: LanListener?): Boolean {
+        fun attachVideo(connection: WsConnection, tunnel: Route?, entry: LanListener?): Boolean {
             val previous = synchronized(sessionLock) {
                 // A migration may have finished after the token and session lookup.
-                if (!running || !acceptsTraffic || lanEntry !== entry) return false
+                if (!running || !acceptsTraffic || !sameRoute(tunnel, entry)) return false
                 fallbackVideo.getAndSet(connection)
             }
             previous?.close()

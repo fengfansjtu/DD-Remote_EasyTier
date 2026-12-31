@@ -219,10 +219,6 @@ func (h *hub) snapshotLocked() []byte {
 		p.Discoverable = p.Route != "accountless" && p.Online
 		p.Online = now.Before(h.presence[p.IP])
 		p.Checking = !p.Online && h.presenceChecking[p.IP]
-		if offer := h.assistOffers[p.IP]; p.Online && offer != nil {
-			cp := *offer
-			p.AssistOffer = &cp
-		}
 	}
 	for ip := range h.presenceChecking {
 		if !listed[ip] {
@@ -245,6 +241,14 @@ func (h *hub) snapshotLocked() []byte {
 			} else if h.localRoute(addr) {
 				phones = append(phones, phone{IP: ip, Route: "lan", Online: true})
 			}
+		}
+	}
+	// A paired phone can be online without being discovered, so offers are added once every phone is listed.
+	for i := range phones {
+		p := &phones[i]
+		if offer := h.assistOffers[p.IP]; p.Online && offer != nil {
+			cp := *offer
+			p.AssistOffer = &cp
 		}
 	}
 	slices.SortFunc(phones, func(a, b phone) int { return strings.Compare(a.IP, b.IP) })

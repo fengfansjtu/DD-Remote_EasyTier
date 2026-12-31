@@ -377,6 +377,32 @@ while read line; do case "$line" in *stop*) exit 0;; esac; done
 	}
 }
 
+// A paired phone can answer before discovery lists it; its request for help must still reach the page.
+func TestAssistOfferFromUnlistedPhone(t *testing.T) {
+	const checked, seen, offline = "192.168.1.5", "192.168.1.6", "192.168.1.7"
+	h := newHub("test")
+	for _, ip := range []string{checked, seen, offline} {
+		h.assistOffers[ip] = &assistOffer{ID: "offer-" + ip}
+	}
+	h.presence[checked], h.presence[seen] = time.Now().Add(time.Minute), time.Now().Add(time.Minute)
+	h.presenceChecking[checked], h.presenceChecking[offline] = true, true
+	var snapshot struct {
+		Phones []phone `json:"phones"`
+	}
+	if err := json.Unmarshal(h.snapshot(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	offers := map[string]string{}
+	for _, p := range snapshot.Phones {
+		if p.AssistOffer != nil {
+			offers[p.IP] = p.AssistOffer.ID
+		}
+	}
+	if len(snapshot.Phones) != 3 || len(offers) != 2 || offers[checked] != "offer-"+checked || offers[seen] != "offer-"+seen {
+		t.Fatalf("phones %v, offers %v", snapshot.Phones, offers)
+	}
+}
+
 func TestEasyTierWithoutHelper(t *testing.T) {
 	node, err := newEasyTierNode(t.TempDir(), "/nonexistent/helper", "dd-remote-ctl-test", make([]byte, 32), newHub("test"))
 	if err != nil {

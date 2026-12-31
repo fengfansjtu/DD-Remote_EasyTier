@@ -17,32 +17,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Adapted to this edition's separate package name: during Remote Assist, the controller cannot operate the DD-Remote host app itself.
 - Still embeds EasyTier v2.7.2. Existing EasyTier networks, pairings and the separate Android package IDs are unchanged (`versionCode` 15).
 
-## [0.4.1-easytier.2] - 2026-12-28
-
-- **The original Tailscale networking is back.** Signing in with Tailscale and pairing with Tailcat work as in upstream 0.4.1, and EasyTier is now an extra, optional method. Local network, Tailcat, Tailscale and EasyTier can all be on at once and share the same pairing. Existing EasyTier networks and pairings carry over; Tailscale and Tailcat start turned off.
-- **Security fix, update both sides soon.** In 0.4.1-easytier.1 and earlier, a device that had joined your EasyTier network could reach services meant only for the device itself on the Android devices and controller computers in it, and could go through them to other devices on their local networks. An Android device now opens only DD-Remote's port to the network, a controller opens none, and neither forwards traffic for others.
-- If you used this network to reach other services on the same device, such as SSH, that no longer works. Run EasyTier separately for them.
-- After the controller changes networks, an EasyTier connection recovers in about 7 seconds instead of about a minute.
-- Pairing with an EasyTier invitation waits until the Android device is online, and an address that failed to pair is no longer remembered.
-- Fixed connecting by typing an address and pairing code inside an EasyTier network.
-- The apps now show whether a connection comes through Tailscale or EasyTier. The iPhone and iPad controller offers Tailscale and Tailcat, but not EasyTier.
-- The macOS package can now be built on an Intel or an Apple silicon machine. Either way it runs on both.
-
-## [0.4.1-easytier.1] - 2026-12-28
-
-- **Security fix, update soon.** 0.4.1-easytier pre-filled the same published EasyTier network name and secret for everyone. Anyone could join that network and possibly reach TCP services meant only for the device itself, on both the Android devices and the controller computers in it. Each Android device now generates its own random secret on first use, and neither side accepts the public secret any more.
-- **If you kept the default secret, rejoin once.** After the update the host moves to a new random network and the controller leaves the public one. On the Android device, open Add a device › EasyTier, then scan the QR code or paste the invitation on the controller. If you use it across networks, make sure you can reach the Android device in person before updating. Networks with your own secret are not affected.
-- Fixed the EasyTier configuration being silently replaced when Android Keystore could not read the saved secret. The host now keeps the network, tries again, and asks for the secret if it still cannot be read. It also reports when a secret cannot be stored securely instead of saving an empty one.
-- Fixed the controller staying disconnected after its EasyTier process exited. It now retries on its own, and reconnects at once when the network returns or devices are refreshed.
-- Fixed the controller hanging while saving the EasyTier configuration when the process exited right after starting.
-- Fixed leftover background processes after saving the EasyTier configuration several times in a row.
-
-## [0.4.1-easytier] - 2026-12-28
-
-- Synced all upstream DD-Remote 0.4.1 improvements and fixes: unified route recovery and virtual LAN (100.64.0.0/10 & VPN) pairing, rolling presence probes, healthy active route preservation, wider WebRTC disconnect grace period, throttled resync keyframes and steadier weak-network quality adaptation, screen-off session and Root/Shizuku standby recovery, virtual display and keyboard binding fixes, audio recovery after engine changes or session unlock, stale host key handle recovery with clearer password save errors, Android profile isolation for audio/sensitive-access logs, Windows locale ID lookup fix, and v1/v2/v3 APK signature verification.
-- Upgraded embedded userspace EasyTier helper (`easytier-helper`) from v2.7.1 to **v2.7.2** (stable): lower memory usage, staggered offline peer reconnect backoff, improved multi-interface QUIC/UDP reliability, proxy/QUIC resource leak fixes, and security hardening.
-- Pre-filled default EasyTier network name and secret as `DD-Remote_EasyTier` across Host and Controller, while preserving China default public nodes, side-by-side Android package IDs (`versionCode` 12), and `fengfansjtu/DD-Remote_EasyTier` in-app updates.
-
 ## [0.5.1]
 
 - Added app clone and secondary-profile support: authorize and run app clones, work profiles, and private spaces independently with per-profile isolation for launch, input, audio, and privacy alerts (thanks to @dlushu in #41).
@@ -69,6 +43,32 @@ When upgrading from 0.4.2, update both the host and controller apps. The iPhone/
 - Improved Windows controller startup compatibility and added error messages and a diagnostic log to help troubleshoot crashes during startup.
 
 When upgrading from 0.4.1, we recommend updating both the host and controller apps. The iPhone and iPad package requires self-signing. Windows and macOS may warn about or block self-signed installers. The macOS package is not notarized by Apple.
+
+## [0.4.1-easytier.2] - 2026-12-28
+
+- **The original Tailscale networking is back.** Signing in with Tailscale and pairing with Tailcat work as in upstream 0.4.1, and EasyTier is now an extra, optional method. Local network, Tailcat, Tailscale and EasyTier can all be on at once and share the same pairing. Existing EasyTier networks and pairings carry over; Tailscale and Tailcat start turned off.
+- **Security fix, update both sides soon.** In 0.4.1-easytier.1 and earlier, a device that had joined your EasyTier network could reach services meant only for the device itself on the Android devices and controller computers in it, and could go through them to other devices on their local networks. An Android device now opens only DD-Remote's port to the network, a controller opens none, and neither forwards traffic for others.
+- If you used this network to reach other services on the same device, such as SSH, that no longer works. Run EasyTier separately for them.
+- After the controller changes networks, an EasyTier connection recovers in about 7 seconds instead of about a minute.
+- Pairing with an EasyTier invitation waits until the Android device is online, and an address that failed to pair is no longer remembered.
+- Fixed connecting by typing an address and pairing code inside an EasyTier network.
+- The apps now show whether a connection comes through Tailscale or EasyTier. The iPhone and iPad controller offers Tailscale and Tailcat, but not EasyTier.
+- The macOS package can now be built on an Intel or an Apple silicon machine. Either way it runs on both.
+
+## [0.4.1-easytier.1] - 2026-12-28
+
+- **Security fix, update soon.** 0.4.1-easytier pre-filled the same published EasyTier network name and secret for everyone. Anyone could join that network and possibly reach TCP services meant only for the device itself, on both the Android devices and the controller computers in it. Each Android device now generates its own random secret on first use, and neither side accepts the public secret any more.
+- **If you kept the default secret, rejoin once.** After the update the host moves to a new random network and the controller leaves the public one. On the Android device, open Add a device › EasyTier, then scan the QR code or paste the invitation on the controller. If you use it across networks, make sure you can reach the Android device in person before updating. Networks with your own secret are not affected.
+- Fixed the EasyTier configuration being silently replaced when Android Keystore could not read the saved secret. The host now keeps the network, tries again, and asks for the secret if it still cannot be read. It also reports when a secret cannot be stored securely instead of saving an empty one.
+- Fixed the controller staying disconnected after its EasyTier process exited. It now retries on its own, and reconnects at once when the network returns or devices are refreshed.
+- Fixed the controller hanging while saving the EasyTier configuration when the process exited right after starting.
+- Fixed leftover background processes after saving the EasyTier configuration several times in a row.
+
+## [0.4.1-easytier] - 2026-12-28
+
+- Synced all upstream DD-Remote 0.4.1 improvements and fixes: unified route recovery and virtual LAN (100.64.0.0/10 & VPN) pairing, rolling presence probes, healthy active route preservation, wider WebRTC disconnect grace period, throttled resync keyframes and steadier weak-network quality adaptation, screen-off session and Root/Shizuku standby recovery, virtual display and keyboard binding fixes, audio recovery after engine changes or session unlock, stale host key handle recovery with clearer password save errors, Android profile isolation for audio/sensitive-access logs, Windows locale ID lookup fix, and v1/v2/v3 APK signature verification.
+- Upgraded embedded userspace EasyTier helper (`easytier-helper`) from v2.7.1 to **v2.7.2** (stable): lower memory usage, staggered offline peer reconnect backoff, improved multi-interface QUIC/UDP reliability, proxy/QUIC resource leak fixes, and security hardening.
+- Pre-filled default EasyTier network name and secret as `DD-Remote_EasyTier` across Host and Controller, while preserving China default public nodes, side-by-side Android package IDs (`versionCode` 12), and `fengfansjtu/DD-Remote_EasyTier` in-app updates.
 
 ## [0.4.1]
 

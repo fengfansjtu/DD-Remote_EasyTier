@@ -11,7 +11,7 @@
   const DICTS = {
     'zh-CN': {
       app: 'DD远程', phoneFrameTitle: 'Android 设备画面',
-      addDevice: '添加设备', addDeviceHint: '通过局域网、Tailcat、Tailscale 或 EasyTier 配对',
+      addDevice: '添加设备', addDeviceHint: '通过局域网、Tailcat、Tailscale 或 EasyTier 配对', addDeviceHintNoMesh: '通过局域网、Tailcat 或 Tailscale 配对',
       emptyTitle: '还没有设备', emptyBody: '在 Android 设备上安装 DD远程 并开启远程控制，然后在这里添加。',
       devicesSummary: (online, total) => online === total ? `${total} 台设备在线` : `${online} 台在线，共 ${total} 台`,
       pairNearbyTitle: '局域网连接', pairNearbyHint: '两台设备连接同一 Wi‑Fi',
@@ -218,7 +218,7 @@
     },
     en: {
       app: 'DD-Remote', phoneFrameTitle: 'Android device screen',
-      addDevice: 'Add device', addDeviceHint: 'Pair over Wi-Fi, Tailcat, Tailscale or EasyTier',
+      addDevice: 'Add device', addDeviceHint: 'Pair over Wi-Fi, Tailcat, Tailscale or EasyTier', addDeviceHintNoMesh: 'Pair over Wi-Fi, Tailcat or Tailscale',
       emptyTitle: 'No devices yet', emptyBody: 'Install DD-Remote on your Android device and turn on Remote, then add it here.',
       devicesSummary: (online, total) => online === total ? `${total} ${total === 1 ? 'device' : 'devices'} online` : `${online} of ${total} online`,
       pairNearbyTitle: 'Local network', pairNearbyHint: 'Both devices are on the same Wi-Fi',
@@ -629,6 +629,7 @@
     const phase = mesh.state;
     const available = phase !== 'unavailable';
     $('pair-mesh-group').hidden = !available;
+    labelPairingElement('add-device-hint', available ? 'addDeviceHint' : 'addDeviceHintNoMesh');
     const running = phase === 'running';
     const waiting = running && mesh.online === 'false';
     const starting = phase === 'starting';
@@ -1427,7 +1428,7 @@
     // Device updates arrive every few seconds; rebuild only when something shown here changed.
     const signature = JSON.stringify([resolveLang(langPref), items.map(item => {
       const live = phones.find(p => p.ip === item.ip) || {};
-      return [item.ip, item.pin, item.name, live.displayName, live.model, live.route, phoneInfo[item.ip]?.name];
+      return [item.ip, item.pin, item.name, live.displayName, live.model, live.route || item.route, Boolean(live.online), phoneInfo[item.ip]?.name];
     })]);
     if (list.dataset.rendered === signature) return;
     list.dataset.rendered = signature;
@@ -1438,11 +1439,9 @@
       const device = { ...item, displayName: item.displayName || live.displayName, model: item.model || live.model, online: Boolean(live.online), route: live.route || item.route };
       const displayName = phoneLabel(device, false);
       const code = formatPin(item.pin);
-      const routeText = live.route === 'accountless'
+      const routeText = device.route === 'accountless'
         ? T.routes.accountless
-        : live.route === 'lan'
-          ? `${T.routes.lan} · ${item.ip}`
-          : (T.routes[live.route] ? `${T.routes[live.route]} · ${item.ip}` : item.ip);
+        : (T.routes[device.route] ? `${T.routes[device.route]} · ${item.ip}` : item.ip);
       const card = document.createElement('div');
       card.className = 'trust-device-card';
       card.innerHTML = `<div class="trust-device-head"><span class="trust-device-art"></span><span class="trust-device-meta"><span class="trust-device-name"></span><span class="trust-device-sub"><i class="dot${live.online ? ' ok' : ''}"></i><span></span></span></span></div>` +
