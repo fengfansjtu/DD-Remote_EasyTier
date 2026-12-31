@@ -3,10 +3,13 @@
 
 package com.ybblab.ddremote
 
+import android.app.ActivityOptions
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +18,7 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.ybblab.ddremote.engine.EngineMain.PROTOCOL_VERSION
+import com.ybblab.ddremote.engine.IRemoteAppLauncher
 import com.ybblab.ddremote.engine.IRemoteEngine
 import com.ybblab.ddremote.engine.IRemoteEngineListener
 import com.ybblab.ddremote.engine.IRemoteTextInput
@@ -27,10 +31,10 @@ import java.util.concurrent.atomic.AtomicReference
 class EngineBridge(private val context: Context) {
     data class Response(val json: JSONObject, val payload: ByteArray?)
     fun interface FrameListener {
-        fun onFrame(frameAtMs: Long, jpeg: ByteArray)
+        fun onFrame(frameAtMs: Long, jpeg: ByteArray, assist: Boolean)
     }
     fun interface H264Listener {
-        fun onPacket(streamId: Int, ptsUs: Long, flags: Int, data: ByteArray)
+        fun onPacket(streamId: Int, ptsUs: Long, flags: Int, data: ByteArray, assist: Boolean)
     }
     fun interface AudioListener {
         fun onPacket(streamId: Int, ptsUs: Long, flags: Int, data: ByteArray)
@@ -46,6 +50,29 @@ class EngineBridge(private val context: Context) {
     private val stateListeners = CopyOnWriteArraySet<StateListener>()
     private val service = AtomicReference<IRemoteEngine?>()
 
+    private val launcher = object : IRemoteAppLauncher.Stub() {
+        override fun startMain(displayId: Int, component: String): Boolean {
+            if (Binder.getCallingUid() != Process.SHELL_UID) throw SecurityException("Caller is not the shell engine")
+            if (displayId <= 0) return false
+            val target = ComponentName.unflattenFromString(component) ?: return false
+            val identity = Binder.clearCallingIdentity()
+            try {
+                // A generic start can invoke the dual-app chooser even with an explicit user.
+                val apps = context.getSystemService(LauncherApps::class.java) ?: return false
+                val user = Process.myUserHandle()
+                if (!apps.isActivityEnabled(target, user)) return false
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+                apps.startMainActivity(target, user, null, options.toBundle())
+                return true
+            } catch (error: RuntimeException) {
+                Log.w("DDRemote", "Profile launch refused: ${error.javaClass.simpleName}")
+                return false
+            } finally {
+                Binder.restoreCallingIdentity(identity)
+            }
+        }
+    }
+
     private val textInput = object : IRemoteTextInput.Stub() {
         override fun commit(displayId: Int, uid: Int, packageName: String, text: String): Int {
             if (Binder.getCallingUid() != 2000) throw SecurityException("Caller is not the shell engine")
@@ -59,19 +86,19 @@ class EngineBridge(private val context: Context) {
     }
 
     private val engineListener = object : IRemoteEngineListener.Stub() {
-        override fun onFrame(frameAtMs: Long, jpeg: ByteArray?) {
+        override fun onFrame(frameAtMs: Long, jpeg: ByteArray?, assist: Boolean) {
             if (Binder.getCallingUid() != 2000) return
             if (jpeg == null || jpeg.isEmpty() || jpeg.size > MAX_FRAME) return
             frameListeners.forEach { listener ->
-                runCatching { listener.onFrame(frameAtMs, jpeg) }
+                runCatching { listener.onFrame(frameAtMs, jpeg, assist) }
             }
         }
 
-        override fun onH264(streamId: Int, ptsUs: Long, flags: Int, data: ByteArray?) {
+        override fun onH264(streamId: Int, ptsUs: Long, flags: Int, data: ByteArray?, assist: Boolean) {
             if (Binder.getCallingUid() != 2000) return
             if (data == null || data.isEmpty() || data.size > MAX_FRAME) return
             h264Listeners.forEach { listener ->
-                runCatching { listener.onPacket(streamId, ptsUs, flags, data) }
+                runCatching { listener.onPacket(streamId, ptsUs, flags, data, assist) }
             }
         }
 
@@ -116,7 +143,7 @@ class EngineBridge(private val context: Context) {
                     if (service.get()?.asBinder() == binder) return@execute
                     val remote = IRemoteEngine.Stub.asInterface(binder)
                     if (remote.protocolVersion != PROTOCOL_VERSION || remote.uid != 2000) return@execute
-                    remote.attach(owner, engineListener, textInput)
+                    remote.attach(owner, engineListener, textInput, launcher)
                     binder.linkToDeath({ service.compareAndSet(remote, null) }, 0)
                     service.set(remote)
                     if (!binder.isBinderAlive) service.compareAndSet(remote, null)
@@ -167,6 +194,19 @@ class EngineBridge(private val context: Context) {
     }
 
     fun call(op: String): Response = call(JSONObject().put("op", op))
+
+    fun setAssistSurface(slot: String, args: Bundle): Boolean {
+        val remote = connectedEngine() ?: return false
+        return try {
+            remote.setAssistSurface(slot, args)
+        } catch (error: android.os.DeadObjectException) {
+            if (!remote.asBinder().isBinderAlive) service.compareAndSet(remote, null)
+            false
+        } catch (error: Exception) {
+            Log.w("DDRemote", "setAssistSurface($slot) failed: ${error.javaClass.simpleName}")
+            false
+        }
+    }
 
     fun setStreamConfig(jpeg: Boolean, h264: Boolean, requestKeyFrame: Boolean = false): JSONObject? =
         runCatching {

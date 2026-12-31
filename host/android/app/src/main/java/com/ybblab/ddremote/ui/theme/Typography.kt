@@ -14,29 +14,32 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 
 /**
- * Refined, airy type scale aligned with design/ui.css so pages breathe and never feel oversized:
- * - page, 18.5: top bar / main screen title (headlineLarge);
- * - large, 16: card hero title, dialog and prominent section titles;
- * - title / body, 13.5: list rows and body copy;
- * - small, 12: subtitles, notes, trailing values;
- * - caption, 11: times, badges, group headings, status pills.
+ * Unified Apple iOS HIG-inspired 4-tier type scale shared across every screen:
+ * - displayLarge, 24sp SemiBold tnum: primary numeric readout / live timer;
+ * - headlineLarge, 21sp SemiBold: page header title;
+ * - titleLarge, 16sp SemiBold: card headline / modal title;
+ * - bodyLarge / titleMedium / titleSmall, 15sp: unified list rows and primary copy (Medium for titles, Normal for prose);
+ * - bodySmall / labelLarge, 13sp: unified subtitles, values, and inline actions;
+ * - labelMedium / labelSmall, 12sp: quiet section headers, metadata labels, and timestamps.
  */
 fun appTypography(): Typography {
     val medium = FontWeight(500)
     val semibold = FontWeight(600)
-    val page = TextStyle(fontWeight = semibold, fontSize = 18.5.sp, lineHeight = 24.sp, letterSpacing = (-0.25).sp, lineBreak = LineBreak.Heading)
-    val large = TextStyle(fontWeight = semibold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.15).sp, lineBreak = LineBreak.Heading)
-    val title = TextStyle(fontWeight = semibold, fontSize = 13.5.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
-    val body = TextStyle(fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
-    val small = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+    val metric = TextStyle(fontWeight = semibold, fontSize = 24.sp, lineHeight = 29.sp, letterSpacing = (-0.45).sp,
+        fontFeatureSettings = "tnum")
+    val page = TextStyle(fontWeight = semibold, fontSize = 21.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, lineBreak = LineBreak.Heading)
+    val large = TextStyle(fontWeight = semibold, fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = (-0.2).sp, lineBreak = LineBreak.Heading)
+    val row = TextStyle(fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.1).sp)
+    val rowTitle = row.copy(fontWeight = medium)
+    val small = TextStyle(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp,
         fontFeatureSettings = "tnum")
     val smallStrong = small.copy(fontWeight = medium)
-    val caption = TextStyle(fontWeight = medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum")
+    val caption = TextStyle(fontWeight = medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum")
     return Typography(
-        displayLarge = large, displayMedium = large, displaySmall = large,
+        displayLarge = metric, displayMedium = metric, displaySmall = page,
         headlineLarge = page, headlineMedium = large, headlineSmall = large,
-        titleLarge = large, titleMedium = title, titleSmall = title,
-        bodyLarge = body, bodyMedium = body, bodySmall = small,
+        titleLarge = large, titleMedium = rowTitle, titleSmall = rowTitle,
+        bodyLarge = row, bodyMedium = row, bodySmall = small,
         labelLarge = smallStrong, labelMedium = caption, labelSmall = caption
     )
 }

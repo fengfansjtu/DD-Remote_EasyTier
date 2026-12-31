@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Low-latency scrcpy-style H.264 encoder reading directly from a Surface.
+ * Low-latency Surface-to-codec H.264 encoder reading directly from a Surface.
  * Emits Annex-B NAL units with SPS/PPS prepended to keyframes and computes the exact avc1.PPCCLL codec string.
  */
 final class H264Encoder implements AutoCloseable {

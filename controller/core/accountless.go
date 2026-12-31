@@ -67,11 +67,12 @@ func (c *accountlessConn) Read(p []byte) (int, error) {
 }
 
 type accountlessStore struct {
-	hub     *hub
-	mu      sync.Mutex
-	file    string
-	box     *sealBox
-	peers   map[string]accountlessPeer
+	hub        *hub
+	mu         sync.Mutex
+	file       string
+	box        *sealBox
+	peers      map[string]accountlessPeer
+	ephemeral  map[string]accountlessPeer
 	clients    map[string]*accountlessClient
 	misses     map[string]int // Failed presence checks in a row of the current client.
 	pathMisses map[string]int // Consecutive direct-path probes with no reply.
@@ -92,7 +93,8 @@ func openAccountlessStore(dir string, secret []byte, hub *hub) (*accountlessStor
 		return nil, err
 	}
 	s := &accountlessStore{hub: hub, file: filepath.Join(dir, "accountless.sealed"), box: box,
-		peers: map[string]accountlessPeer{}, clients: map[string]*accountlessClient{},
+		peers: map[string]accountlessPeer{}, ephemeral: map[string]accountlessPeer{},
+		clients: map[string]*accountlessClient{},
 		misses: map[string]int{}, pathMisses: map[string]int{}}
 	data, err := os.ReadFile(s.file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -141,10 +143,35 @@ func (s *accountlessStore) put(id string, peer accountlessPeer) error {
 	return nil
 }
 
+func (s *accountlessStore) putEphemeral(id string, peer accountlessPeer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	if s.ephemeral == nil {
+		s.ephemeral = map[string]accountlessPeer{}
+	}
+	if peer.Addr == "" {
+		delete(s.ephemeral, id)
+	} else {
+		s.ephemeral[id] = peer
+	}
+	if client := s.clients[id]; client != nil {
+		delete(s.clients, id)
+		delete(s.pathMisses, id)
+		s.hub.setTailcatPath(id, "")
+		_ = client.Close()
+	}
+}
+
 func (s *accountlessStore) client(id string) (*accountlessClient, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	peer, ok := s.peers[id]
+	if !ok && s.ephemeral != nil {
+		peer, ok = s.ephemeral[id]
+	}
 	if !ok || s.closed {
 		return nil, errors.New("unknown accountless device")
 	}

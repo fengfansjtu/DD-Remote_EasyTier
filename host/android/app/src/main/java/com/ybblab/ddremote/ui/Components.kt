@@ -5,7 +5,10 @@ package com.ybblab.ddremote.ui
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -105,52 +108,93 @@ import androidx.core.graphics.drawable.toBitmap
 // cards, neutral icon tiles, hairline inset dividers, and refined proportions in the one light theme.
 
 @Composable
-fun GroupTitle(title: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = Ink.secondary,
-            modifier = Modifier.weight(1f)
-        )
-        trailing()
+fun GroupTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    infoText: String? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    var infoOpen by remember(infoText) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = Ink.secondary,
+                modifier = Modifier.weight(1f),
+            )
+            if (!infoText.isNullOrEmpty()) {
+                Surface(
+                    onClick = { infoOpen = !infoOpen },
+                    shape = CircleShape,
+                    color = if (infoOpen) Ink.fill else Color.Transparent,
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            RemoteIcons.Info,
+                            contentDescription = title,
+                            tint = if (infoOpen) Ink.primary else Ink.tertiary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+            trailing()
+        }
+        if (!infoText.isNullOrEmpty()) {
+            AnimatedVisibility(visible = infoOpen) {
+                Surface(
+                    shape = AppShapes.Large,
+                    color = Ink.fill,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        infoText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.secondary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
-/** Soft-elevation surface card matching design/ui.css: a barely-there diffused shadow and a hairline border. */
+/** Apple iOS inset-grouped pure white card: borderless on #F2F2F7 canvas with whisper-soft depth. */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(vertical = 3.dp),
+    contentPadding: PaddingValues = PaddingValues(vertical = 2.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, Ink.cardBorder),
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                Modifier.shadow(
-                    elevation = 2.dp,
-                    shape = AppShapes.Card,
-                    ambientColor = Color(0x14101828),
-                    spotColor = Color(0x12101828),
-                )
+            .shadow(
+                elevation = 0.5.dp,
+                shape = AppShapes.Card,
+                ambientColor = Color(0x0A101828),
+                spotColor = Color(0x08101828),
             )
     ) {
         Column(Modifier.padding(contentPadding), content = content)
     }
 }
 
-/** Divider between rows that start with an icon tile; it begins where the text begins. */
+/** Subtle iOS 0.5dp inset hairline inside multi-row grouped cards (aligned with text, never full-width). */
 @Composable
-fun InsetDivider(start: Dp = 55.dp) {
+fun InsetDivider(start: Dp = 56.dp) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = start, end = 14.dp),
+        modifier = Modifier.padding(start = start, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant
+        color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
 
@@ -182,7 +226,7 @@ fun ListRow(
     onClick: (() -> Unit)? = null,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
+    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
     subtitleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
     minHeight: Dp = 46.dp,
     trailing: @Composable RowScope.() -> Unit = {}
@@ -197,7 +241,7 @@ fun ListRow(
     ) {
         if (leading != null) {
             leading()
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = titleStyle, fontWeight = FontWeight.Medium,
@@ -338,11 +382,11 @@ fun SettingRow(
 ) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+            .heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconTile(icon)
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (valueDot != null) Box(Modifier.padding(start = 8.dp).size(6.dp).background(valueDot, CircleShape))
@@ -353,9 +397,9 @@ fun SettingRow(
     }
 }
 
-/** The divider between settings rows: it starts where the names start. */
+/** Subtle iOS inset hairline between settings rows, aligned with row titles. */
 @Composable
-fun SettingDivider() = InsetDivider(55.dp)
+fun SettingDivider() = InsetDivider(56.dp)
 
 @Composable
 fun Badge(text: String, color: Color) {
@@ -386,51 +430,88 @@ fun LiveDot(color: Color, listening: Boolean) {
     }
 }
 
-/** Compact colored status pill with an optional leading dot (steady or pulsing), aligned with design/ui.css .status-pill. */
+/** Restrained status indicator: subtle 6dp dot + calm typography, no loud colored pill box. */
 @Composable
 fun StatusPill(
     text: String,
     color: Color,
-    background: Color = color.copy(alpha = 0.12f),
+    background: Color = Color.Transparent,
     showDot: Boolean = true,
     pulsing: Boolean = false,
 ) {
-    Surface(shape = CircleShape, color = background) {
-        Row(
-            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Row(
+        Modifier.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (showDot) {
+            if (pulsing) LiveDot(color, listening = true)
+            else Box(Modifier.size(6.dp).background(color, CircleShape))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = Ink.secondary, maxLines = 1)
+    }
+}
+
+/** Balanced iOS summary tile: quiet label on top, crisp tabular figure underneath. */
+@Composable
+fun HeroMetricCard(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Surface(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        shape = AppShapes.Card,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier.shadow(
+            elevation = 0.5.dp,
+            shape = AppShapes.Card,
+            ambientColor = Color(0x0A101828),
+            spotColor = Color(0x08101828),
+        ),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            if (showDot) {
-                if (pulsing) LiveDot(color, listening = true)
-                else Box(Modifier.size(6.dp).background(color, CircleShape))
-            }
-            Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Ink.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.displayLarge,
+                color = Ink.primary,
+                maxLines = 1,
+            )
         }
     }
 }
 
 /**
- * Quiet tonal information panel (distinct from elevated tappable menu Cards): no chevrons,
- * designed for read-only specifications, addresses, and security rules.
+ * Quiet tonal information panel (borderless): designed for read-only specifications, addresses, and rules.
  */
 @Composable
 fun InfoPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = AppShapes.Card,
         color = Ink.fill,
-        border = BorderStroke(0.5.dp, Ink.cardBorder),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )
     }
 }
 
-/** Hairline divider between items inside an [InfoPanel], aligned with design/ui.css .info-item. */
+/** Subtle inset divider between items inside an [InfoPanel]. */
 @Composable
 fun InfoPanelDivider() {
     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -452,7 +533,7 @@ fun InfoSpecItem(
                 value,
                 style = if (monospace) MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                 else MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = Ink.primary,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -886,12 +967,15 @@ fun Modifier.copyOnClick(text: String): Modifier {
     }
 }
 
-/** The note under a group of rows. */
+/** The note under a group of rows: uniform, calm secondary typography without mixed bold spans. */
 @Composable
 internal fun GroupFooter(text: String, warning: Boolean = false) {
-    Text(if (warning) androidx.compose.ui.text.AnnotatedString(text) else emphasizeAppName(text), style = MaterialTheme.typography.bodySmall,
-        color = if (warning) com.ybblab.ddremote.ui.theme.StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 7.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (warning) com.ybblab.ddremote.ui.theme.StatusWarning else Ink.secondary,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
+    )
 }
 
 /** The launcher icon as a bitmap, for the places the app signs its own pages. */

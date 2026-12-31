@@ -24,18 +24,18 @@ val StatusWarning = Color(0xFFD98218)
 val StatusError = Color(0xFFE0484D)
 
 // ── The one light theme ─────────────────────────────────────
-// Airy off-white canvas with pure white soft-elevation cards and delicate hairline dividers.
-val LightCanvas = Color(0xFFF5F6F8)
+// Apple iOS-inspired grouped canvas (#F2F2F7) with borderless pure white cards and whisper-thin inset hairlines.
+val LightCanvas = Color(0xFFF2F2F7)
 val LightCard = Color(0xFFFFFFFF)
 val LightFloating = Color(0xFFFFFFFF)
-val LightContainerLow = Color(0xFFF8F9FB)
-val LightContainer = Color(0xFFF0F2F5)
-val LightContainerHigh = Color(0xFFE6E9EF)
-val LightContainerHighest = Color(0xFFD8DCE4)
-val LightCardBorder = Color(0x0D101828)
-val LightSeparator = Color(0x1116181D)
+val LightContainerLow = Color(0xFFF7F7FA)
+val LightContainer = Color(0xFFEEEFF2)
+val LightContainerHigh = Color(0xFFE5E5EA)
+val LightContainerHighest = Color(0xFFD1D1D6)
+val LightCardBorder = Color(0x0A16181D)
+val LightSeparator = Color(0x143C3C43)
 val LightInk = Color(0xFF16181D)
-val LightInkSecondary = Color(0xFF68707E)
+val LightInkSecondary = Color(0xFF6E7380)
 
 // ── Luminous ambient hero card (Home LiveCard) ──────────────
 // Calm frosted sky-mint aura while remote is live.

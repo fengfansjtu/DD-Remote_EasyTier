@@ -59,6 +59,10 @@ final class ShellContext extends ContextWrapper {
         return new ShellContext(base);
     }
 
+    static Context wrap(Context base) {
+        return base instanceof ShellContext ? base : new ShellContext(base);
+    }
+
     @Override
     public String getPackageName() {
         return SHELL_PACKAGE;

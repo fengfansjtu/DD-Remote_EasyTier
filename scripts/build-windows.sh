@@ -22,9 +22,10 @@ cp "$root/design/ui.css" "$root/controller/core/shell/"; cp "$root/design/logo-c
 (cd "$root/controller/core" &&
   CGO_ENABLED=0 GOOS=windows GOARCH=$goarch go build -trimpath -ldflags "-s -w -H windowsgui" -o "$out/ddremote-core.exe" ./cmd/ddremote-core)
 
+# NSIS compresses the installer. Leave bundled assemblies uncompressed for the runtime loader.
 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 "$dotnet" publish "$root/controller/windows/DDRemote.csproj" \
   -c Release -r "win-$arch" --self-contained -nologo -v quiet \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false \
   -p:DebugType=none -p:Version="${version%%-*}" -p:InformationalVersion="$version" \
   -p:IncludeSourceRevisionInInformationalVersion=false -o "$publish"
 cp "$publish/DD-Remote.exe" "$out/"

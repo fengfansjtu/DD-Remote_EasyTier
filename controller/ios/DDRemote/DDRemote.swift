@@ -14,8 +14,8 @@ import WebKit
 /// core (linked in as a library; iOS allows no helper process), shows its pages and the phone's in WKWebView, and
 /// does for the pages what only the system can (controller/README.md lists the messages).
 
-/// The design/ui.css canvas. DD-Remote has one light appearance; Info.plist keeps the app in it.
-private let canvasColor = UIColor(red: 0xF5 / 255.0, green: 0xF6 / 255.0, blue: 0xF8 / 255.0, alpha: 1)
+/// The design/ui.css canvas (#F2F2F7). DD-Remote has one light appearance; Info.plist keeps the app in it.
+private let canvasColor = UIColor(red: 0xF2 / 255.0, green: 0xF2 / 255.0, blue: 0xF7 / 255.0, alpha: 1)
 
 private func zh() -> Bool {
     let pref = UserDefaults.standard.string(forKey: "ddremote.language") ?? ""

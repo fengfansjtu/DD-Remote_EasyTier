@@ -32,7 +32,7 @@ import java.util.function.IntSupplier;
  */
 final class AppAccessWatcher {
     interface Listener {
-        void onAccess(String kind, String packageName, int count, long firstMs, long lastMs);
+        void onAccess(String kind, String packageName, int userId, int count, long firstMs, long lastMs);
     }
 
     private static final String TAG = "DDRemoteEngine";
@@ -74,13 +74,15 @@ final class AppAccessWatcher {
     private static final class Bucket {
         final String kind;
         final String packageName;
+        final int userId;
         final long firstMs;
         long lastMs;
         int count;
 
-        Bucket(String kind, String packageName, long time) {
+        Bucket(String kind, String packageName, int userId, long time) {
             this.kind = kind;
             this.packageName = packageName;
+            this.userId = userId;
             this.firstMs = time;
             this.lastMs = time;
             this.count = 1;
@@ -187,24 +189,25 @@ final class AppAccessWatcher {
         int uid = (int) args[1];
         String packageName = args[2] instanceof String ? (String) args[2] : null;
         String kind = KINDS.get(op);
-        if (kind == null || packageName == null || uid == ownerUid || !DisplayContentInspector.isEngineUserUid(uid)) {
+        if (kind == null || packageName == null || uid == ownerUid || !DisplayContentInspector.isAllowedProfileUid(uid)) {
             return;
         }
+        int userId = DisplayContentInspector.userIdOfUid(uid);
         long now = System.currentTimeMillis();
-        handler.post(() -> record(kind, packageName, now));
+        handler.post(() -> record(kind, packageName, userId, now));
     }
 
-    private void record(String kind, String packageName, long time) {
-        String key = kind + "|" + packageName;
+    private void record(String kind, String packageName, int userId, long time) {
+        String key = kind + "|" + userId + "|" + packageName;
         Bucket bucket = buckets.get(key);
         if (bucket != null) {
             bucket.count++;
             bucket.lastMs = time;
             return;
         }
-        if (!onVirtualDisplay(packageName)) return;
+        if (!onVirtualDisplay(packageName, userId)) return;
         if (buckets.isEmpty()) handler.postDelayed(flush, WINDOW_MS);
-        buckets.put(key, new Bucket(kind, packageName, time));
+        buckets.put(key, new Bucket(kind, packageName, userId, time));
     }
 
     private void flush(boolean all) {
@@ -219,7 +222,7 @@ final class AppAccessWatcher {
             }
             iterator.remove();
             try {
-                listener.onAccess(bucket.kind, bucket.packageName, bucket.count, bucket.firstMs, bucket.lastMs);
+                listener.onAccess(bucket.kind, bucket.packageName, bucket.userId, bucket.count, bucket.firstMs, bucket.lastMs);
             } catch (Throwable error) {
                 Log.w(TAG, "app access report failed", error);
             }
@@ -227,16 +230,17 @@ final class AppAccessWatcher {
         if (!all && next != Long.MAX_VALUE) handler.postDelayed(flush, Math.max(0L, next - now));
     }
 
-    private boolean onVirtualDisplay(String packageName) {
+    private boolean onVirtualDisplay(String packageName, int userId) {
+        String cacheKey = userId + "|" + packageName;
         long now = SystemClock.elapsedRealtime();
-        long[] cached = onDisplay.get(packageName);
+        long[] cached = onDisplay.get(cacheKey);
         // Only cache positive display hits so an app opened immediately after a background op is never missed.
         if (cached != null && cached[0] == 1L && now - cached[1] < DISPLAY_CHECK_MS) return true;
         int id = displayId.getAsInt();
-        boolean on = id > Display.DEFAULT_DISPLAY && DisplayContentInspector.findRootTaskForPackage(id, packageName) >= 0;
+        boolean on = id > Display.DEFAULT_DISPLAY && DisplayContentInspector.findRootTaskForPackage(id, packageName, userId) >= 0;
         if (onDisplay.size() > 256) onDisplay.clear();
-        if (on) onDisplay.put(packageName, new long[]{1L, now});
-        else onDisplay.remove(packageName);
+        if (on) onDisplay.put(cacheKey, new long[]{1L, now});
+        else onDisplay.remove(cacheKey);
         return on;
     }
 }

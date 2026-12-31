@@ -7,8 +7,10 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.ybblab.ddremote.access.AccessController
 import com.ybblab.ddremote.access.AccessMethod
 import com.ybblab.ddremote.adb.AirModePairingManager.PairingState
+import com.ybblab.ddremote.adb.AirModePairingManager.PairingTrustState
 import com.ybblab.ddremote.adb.AirPairingFailure
 import com.ybblab.ddremote.adb.NetworkAdb
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +40,7 @@ class Sessions(private val app: RemoteApp) {
 
     /** Why a start did not go ahead. NOTIFICATIONS: remote needs its notifications (see [NotificationGate]). */
     enum class StartProblem {
-        WIRELESS_OFF, WIFI_REQUIRED, NEEDS_ACCESS, ENGINE, ENGINE_TIMEOUT, SHIZUKU_SERVICE, SHIZUKU_SHELL, NOTIFICATIONS,
+        WIRELESS_OFF, WIFI_REQUIRED, WIRELESS_RETRY, NEEDS_ACCESS, ENGINE, ENGINE_TIMEOUT, SHIZUKU_SERVICE, SHIZUKU_SHELL, NOTIFICATIONS,
     }
 
     // A binder re-offer and an engine launch must never share and then independently release a Shizuku helper.
@@ -60,6 +62,9 @@ class Sessions(private val app: RemoteApp) {
     private val _problem = MutableStateFlow<StartProblem?>(null)
     /** Why remote is not on right now, until a try goes through. */
     val problem: StateFlow<StartProblem?> = _problem.asStateFlow()
+    private val _notificationsReady = MutableStateFlow(NotificationGate.ready(app))
+    /** Continuously refreshed notification permission + channel state. */
+    val notificationsReady: StateFlow<Boolean> = _notificationsReady.asStateFlow()
     private var lastReofferAt = 0L
     private var nextTryAt = 0L
     private var failures = 0
@@ -72,6 +77,7 @@ class Sessions(private val app: RemoteApp) {
         retryRequested.set(false)
         _enabled.value = on
         _problem.value = null
+        _notificationsReady.value = NotificationGate.ready(app)
         if (on) {
             if (newlyEnabled) requestBatteryExemption()
             if (app.lock.isSet.value) startTunnels()
@@ -108,6 +114,8 @@ class Sessions(private val app: RemoteApp) {
 
     /** Reads the session's state again; the pages call this about once a second while shown. */
     fun poll() {
+        val notifOk = NotificationGate.ready(app)
+        _notificationsReady.value = notifOk
         _snapshot.value = Snapshot(
             state = RemoteService.state,
             startedAtMs = RemoteService.startedAtMs,
@@ -115,6 +123,12 @@ class Sessions(private val app: RemoteApp) {
             engineReady = app.bridge.ready(),
         )
         _engineRunning.value = app.bridge.ready()
+        if (!notifOk && _enabled.value) {
+            _problem.value = StartProblem.NOTIFICATIONS
+        } else if (notifOk && _problem.value == StartProblem.NOTIFICATIONS) {
+            _problem.value = null
+            nextTryAt = 0L
+        }
         if (!_enabled.value) return
         // An engine that runs but lost touch with the app offers itself again.
         val now = android.os.SystemClock.elapsedRealtime()
@@ -281,8 +295,21 @@ class Sessions(private val app: RemoteApp) {
                     kotlinx.coroutines.delay(150L)
                 }
             }
-            if (adb.isShellReady && !adb.shell(command, 15_000L).contains("[ADB_")) null
-            else wirelessFailure(adb.failure.value, adb.isWirelessDebuggingEnabled())
+            val triedShell = adb.isShellReady
+            if (triedShell && !adb.shell(command, 15_000L).contains("[ADB_")) null
+            else {
+                val failure = wirelessFailure(
+                    adb.failure.value, adb.isWirelessDebuggingEnabled(), adb.isPreviouslyPaired,
+                    retryLocal = triedShell && adb.hasLocalAdbPort,
+                )
+                // A shell timeout can drop an otherwise valid connection. Start rediscovery now.
+                // The ready event retries the launch without replaying a possibly completed command.
+                if (triedShell && failure == StartProblem.WIRELESS_RETRY && _enabled.value &&
+                    app.access.method.value == method && adb.state.value == PairingState.IDLE) {
+                    adb.reconnect(restoreWirelessDebugging = false)
+                }
+                failure
+            }
         }
         AccessMethod.NETWORK -> if (app.networkAdb.use(onShell = { client -> client.shell(command) }) is NetworkAdb.Result.Ready)
             null else StartProblem.NEEDS_ACCESS
@@ -323,11 +350,34 @@ class Sessions(private val app: RemoteApp) {
     }
 }
 
-internal fun wirelessFailure(reason: AirPairingFailure?, enabled: Boolean?): Sessions.StartProblem = when {
+internal fun wirelessFailure(
+    reason: AirPairingFailure?, enabled: Boolean?, paired: Boolean, retryLocal: Boolean = false,
+): Sessions.StartProblem = when {
     reason == AirPairingFailure.PAIRING_REQUIRED -> Sessions.StartProblem.NEEDS_ACCESS
+    paired && retryLocal -> Sessions.StartProblem.WIRELESS_RETRY
     reason == AirPairingFailure.WIFI_UNAVAILABLE -> Sessions.StartProblem.WIFI_REQUIRED
     enabled == false || reason == AirPairingFailure.WIRELESS_DEBUGGING_OFF -> Sessions.StartProblem.WIRELESS_OFF
+    paired -> Sessions.StartProblem.WIRELESS_RETRY
     else -> Sessions.StartProblem.NEEDS_ACCESS
+}
+
+// Wi-Fi and trust can change while the service is waiting for its next launch attempt.
+internal fun AccessController.UiState.wirelessProblem(last: Sessions.StartProblem?): Sessions.StartProblem {
+    if (trust != PairingTrustState.PAIRED) return Sessions.StartProblem.NEEDS_ACCESS
+    if (pairingFailure != null) return wirelessFailure(pairingFailure, null, paired = true)
+    if (pairingState == PairingState.CONNECTING) return Sessions.StartProblem.WIRELESS_RETRY
+    return when (last) {
+        Sessions.StartProblem.WIRELESS_OFF, Sessions.StartProblem.NEEDS_ACCESS -> last
+        else -> Sessions.StartProblem.WIRELESS_RETRY
+    }
+}
+
+internal fun wirelessRecoveryReason(problem: Sessions.StartProblem?): String? = when (problem) {
+    Sessions.StartProblem.NEEDS_ACCESS -> "wireless_pairing"
+    Sessions.StartProblem.WIFI_REQUIRED -> "wifi_required"
+    Sessions.StartProblem.WIRELESS_OFF -> "wireless_off"
+    Sessions.StartProblem.WIRELESS_RETRY -> "wireless_retry"
+    else -> null
 }
 
 internal fun shizukuFailure(result: String): Sessions.StartProblem? = when {

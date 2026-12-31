@@ -324,27 +324,40 @@ fun PasswordScreen(app: RemoteApp, onBack: () -> Unit, setup: Boolean = false, o
                     description = stringResource(R.string.ui_setup_password_desc),
                 )
             } else {
+                GroupTitle(
+                    stringResource(R.string.ui_password_title),
+                    infoText = stringResource(R.string.ui_password_note) + "\n" + stringResource(R.string.ui_password_forgot),
+                )
                 Card {
                     SettingRow(RemoteIcons.Lock, stringResource(if (set) R.string.ui_password_change else R.string.ui_password_new_title),
                         onClick = editPassword) { Chevron() }
                 }
-                GroupFooter(stringResource(R.string.ui_password_note))
             }
             issue?.let { message ->
                 if (setup) SetupFooter(stringResource(message), warning = true)
                 else GroupFooter(stringResource(message), warning = true)
             }
-            if (setup) SetupGroupTitle(stringResource(R.string.ui_password_rules_title))
-            else GroupTitle(stringResource(R.string.ui_password_rules_title), Modifier.padding(top = 24.dp))
-            InfoPanel {
-                InfoRuleItem(stringResource(R.string.ui_password_rule_wait), stringResource(R.string.ui_password_rule_wait_desc))
-                InfoPanelDivider()
-                InfoRuleItem(stringResource(R.string.ui_password_rule_remove), stringResource(R.string.ui_password_rule_remove_desc))
-                InfoPanelDivider()
-                InfoRuleItem(stringResource(R.string.ui_password_rule_alert), stringResource(R.string.ui_password_rule_alert_desc))
+            if (setup) {
+                SetupGroupTitle(stringResource(R.string.ui_password_rules_title))
+                InfoPanel {
+                    InfoRuleItem(stringResource(R.string.ui_password_rule_wait), stringResource(R.string.ui_password_rule_wait_desc))
+                    InfoPanelDivider()
+                    InfoRuleItem(stringResource(R.string.ui_password_rule_remove), stringResource(R.string.ui_password_rule_remove_desc))
+                    InfoPanelDivider()
+                    InfoRuleItem(stringResource(R.string.ui_password_rule_alert), stringResource(R.string.ui_password_rule_alert_desc))
+                }
+                SetupFooter(stringResource(R.string.ui_password_forgot))
+            } else {
+                GroupTitle(
+                    stringResource(R.string.ui_password_rules_title),
+                    Modifier.padding(top = 18.dp),
+                    infoText = listOf(
+                        stringResource(R.string.ui_password_rule_wait) + " · " + stringResource(R.string.ui_password_rule_wait_desc),
+                        stringResource(R.string.ui_password_rule_remove) + " · " + stringResource(R.string.ui_password_rule_remove_desc),
+                        stringResource(R.string.ui_password_rule_alert) + " · " + stringResource(R.string.ui_password_rule_alert_desc),
+                    ).joinToString("\n"),
+                )
             }
-            if (setup) SetupFooter(stringResource(R.string.ui_password_forgot))
-            else GroupFooter(stringResource(R.string.ui_password_forgot))
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -379,11 +392,11 @@ private fun PasswordEntry(
             if (error == null) onDone(first)
         }
     }
-    val horizontal = if (setup) SETUP_PADDING else 16.dp
+    val horizontal = if (setup) SETUP_PADDING else 20.dp
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = Ink.primary,
-        unfocusedBorderColor = Ink.cardBorder,
-        focusedContainerColor = Color.Transparent,
+        unfocusedBorderColor = Color.Transparent,
+        focusedContainerColor = Ink.fill,
         unfocusedContainerColor = Ink.fill,
         cursorColor = Ink.primary,
         focusedLabelColor = Ink.primary,

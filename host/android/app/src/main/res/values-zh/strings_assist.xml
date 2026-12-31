@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ybblab -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="assist_title">远程协助</string>
+    <string name="assist_home_desc">邀请他人帮助你操作这部手机</string>
+    <string name="assist_request_btn">请求协助</string>
+    <string name="assist_manage_btn">管理协助</string>
+    <string name="assist_request_title">远程协助请求</string>
+    <string name="assist_confirm_title">开始共享屏幕</string>
+    <string name="assist_request_subtitle_control">请求查看并操作你的手机</string>
+    <string name="assist_request_subtitle_view">请求查看你的手机屏幕</string>
+    <string name="assist_confirm_subtitle">对方已准备好协助你</string>
+    <string name="assist_consent_notice">对方将能够看到你的屏幕内容，你可以随时暂停或结束协助；锁屏会自动结束协助。</string>
+    <string name="assist_perm_control">允许控制</string>
+    <string name="assist_perm_view_only">仅查看</string>
+    <string name="assist_decline">拒绝</string>
+    <string name="assist_allow">允许协助</string>
+    <string name="assist_confirm_start">确认开始共享</string>
+    <string name="assist_review">查看</string>
+    <string name="assist_request_timeout">将在 %1$d 秒后过期</string>
+    <string name="assist_request_notif_text">%1$s 希望查看并操作你的手机</string>
+    <string name="assist_confirm_notif_text">%1$s 已准备好协助你，确认后开始共享屏幕。</string>
+    <string name="assist_notif_title_active">远程协助中</string>
+    <string name="assist_notif_title_paused">远程协助已暂停</string>
+    <string name="assist_notif_body_active">%1$s 正在查看你的手机屏幕，可随时点「结束协助」。</string>
+    <string name="assist_notif_body_paused">已暂停 %1$s 的远程控制权限。</string>
+    <string name="assist_pause_control">暂停控制</string>
+    <string name="assist_resume_control">恢复控制</string>
+    <string name="assist_end">结束协助</string>
+    <string name="assist_island_waiting">等待连接</string>
+    <string name="assist_island_active_short">协助中 %1$s</string>
+    <string name="assist_island_active_title">远程协助中 %1$s</string>
+    <string name="assist_island_paused_short">已暂停</string>
+    <string name="assist_island_paused_title">已暂停 %1$s</string>
+    <string name="assist_island_reconnecting">正在重连</string>
+    <string name="assist_island_ended">协助已结束</string>
+    <string name="assist_island_controller">控制端</string>
+    <string name="assist_island_this_device">本机</string>
+    <string name="assist_enable_island_btn">开启灵动岛悬浮提示</string>
+    <string name="assist_island_perm_title">开启悬浮窗（顶部胶囊与后台弹窗）</string>
+    <string name="assist_island_perm_desc">允许悬浮窗显示以便在协助时顶部展示胶囊提示；即使关闭，系统常驻通知仍保留随时结束入口。</string>
+    <string name="assist_permission_group">协助权限</string>
+    <string name="assist_tab_paired">已配对设备</string>
+    <string name="assist_tab_invite">一次性邀请码</string>
+    <string name="assist_offer_waiting_title">正在等待 %1$s 接受</string>
+    <string name="assist_offer_waiting_desc">对方在控制端点击「接受协助」后，仍需你在本机确认才会开始共享屏幕。</string>
+    <string name="assist_no_paired_title">暂无已配对控制端</string>
+    <string name="assist_no_paired_desc">可直接生成一次性协助邀请码，对方无需配对、无需登录 Tailscale 即可临时协助。</string>
+    <string name="assist_use_invite_btn">生成一次性邀请码</string>
+    <string name="assist_paired_foot">选择已配对的控制端发起求助。即使双方已长期配对，每次远程协助仍须本机重新授权。</string>
+    <string name="assist_invite_title">一次性协助邀请</string>
+    <string name="assist_invite_desc">发送二维码或一次性邀请码给对方，无需共享 Tailscale 账号；协助结束后立即销毁本次权限。</string>
+    <string name="assist_invite_create">生成协助邀请</string>
+    <string name="assist_invite_copy">复制邀请码</string>
+    <string name="assist_invite_ready_hint">请对方在 DD远程 控制端点击「接受协助邀请」，扫描二维码或粘贴邀请码。</string>
+    <string name="assist_invite_temp_note">仅限本次临时协助，结束后立即失效，不保留长期访问权限。</string>
+    <string name="assist_invite_enable_tailcat">开启免登录（Tailcat）后即可跨网发送一次性协助邀请。</string>
+    <string name="assist_needs_service_title">请先开启远程服务</string>
+    <string name="assist_needs_service_desc">远程协助复用本机 DD远程 服务与采集引擎，但每次会话均需你本人明确确认。</string>
+    <string name="assist_status_control">对方可查看并操作屏幕 · 本机触摸优先</string>
+    <string name="assist_status_view_only">对方仅可查看屏幕 · 已禁用远程操作</string>
+</resources>

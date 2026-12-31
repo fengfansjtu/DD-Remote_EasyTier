@@ -3,19 +3,22 @@
 
 package com.ybblab.ddremote
 
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
+import android.content.pm.ResolveInfo
+import android.os.Process
+import android.os.UserHandle
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * Which launcher apps controllers can see and open: the packages the owner selected, or every launcher app (also
- * ones installed later) when the owner allows all of them.
+ * Explicit allowlist of apps controllers can see and open across the host profile and active secondary
+ * profiles (app clones, work profiles, private spaces).
+ *
+ * Host-profile entries are stored as `"pkg"`; secondary-profile entries as `"pkg@u<userId>"`.
+ * Newly installed apps and new clones are never auto-allowed.
  */
 class AppPolicyStore(context: Context, preferencesName: String = "remote_app_policy") {
     fun interface PolicyListener {
@@ -24,25 +27,23 @@ class AppPolicyStore(context: Context, preferencesName: String = "remote_app_pol
 
     private val appContext = context.applicationContext
     private val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-    @Volatile private var allowed = preferences.getStringSet(KEY_PACKAGES, emptySet()).orEmpty().toSet()
-    @Volatile private var allowAll = preferences.getBoolean(KEY_ALL, false)
-    @Volatile private var launcherApps: Set<String>? = null
+    @Volatile private var allowed: Set<String>
     private val listeners = CopyOnWriteArraySet<PolicyListener>()
 
     init {
-        // With every app allowed, an app installed or removed later changes the list.
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addDataScheme("package")
+        val stored = preferences.getStringSet(KEY_PACKAGES, emptySet()).orEmpty().toSet()
+        // One-time migration from legacy allow_all toggle: snapshot current host launcher apps into
+        // an explicit allowlist and remove the legacy flag so future installs stay closed by default.
+        if (preferences.getBoolean(LEGACY_KEY_ALL, false)) {
+            val migrated = stored + queryHostLauncherPackages()
+            allowed = migrated
+            preferences.edit()
+                .putStringSet(KEY_PACKAGES, migrated)
+                .remove(LEGACY_KEY_ALL)
+                .apply()
+        } else {
+            allowed = stored
         }
-        ContextCompat.registerReceiver(appContext, object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                launcherApps = null
-                if (allowAll) listeners.forEach { it.onPolicyChanged() }
-            }
-        }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     fun addListener(listener: PolicyListener) {
@@ -53,41 +54,23 @@ class AppPolicyStore(context: Context, preferencesName: String = "remote_app_pol
         listeners.remove(listener)
     }
 
-    /** The packages controllers can open now. */
-    fun allowedPackages(): Set<String> = if (allowAll) {
-        launcherApps ?: queryLauncherApps().also { if (it.isNotEmpty()) launcherApps = it }
-    } else allowed
+    /** The explicit app keys controllers can open (`"pkg"` for host user, `"pkg@u<id>"` for secondary profiles). */
+    fun allowedAppKeys(): Set<String> = allowed
 
-    /** The packages the owner ticked one by one, kept while every app is allowed. */
-    fun selectedPackages(): Set<String> = allowed
-
-    fun allowsAll(): Boolean = allowAll
-
-    fun setAllowedPackages(packages: Set<String>) {
+    fun setAllowedAppKeys(keys: Set<String>) {
         synchronized(this) {
-            if (allowed == packages) return
-            allowed = packages.toSet()
+            if (allowed == keys) return
+            allowed = keys.toSet()
             preferences.edit().putStringSet(KEY_PACKAGES, allowed).apply()
-        }
-        if (!allowAll) listeners.forEach { it.onPolicyChanged() }
-    }
-
-    fun setAllowAll(on: Boolean) {
-        synchronized(this) {
-            if (allowAll == on) return
-            allowAll = on
-            launcherApps = null
-            preferences.edit().putBoolean(KEY_ALL, on).apply()
         }
         listeners.forEach { it.onPolicyChanged() }
     }
 
-    fun isPackageAllowed(packageName: String): Boolean =
-        allowedPackages().contains(packageName)
+    fun isAppAllowed(packageName: String, userId: Int = hostUserId()): Boolean =
+        allowed.contains(appPolicyKey(packageName, userId))
 
-    private fun queryLauncherApps(): Set<String> = runCatching {
-        appContext.packageManager
-            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+    private fun queryHostLauncherPackages(): Set<String> = runCatching {
+        appContext.packageManager.hostLauncherActivities()
             .map { it.activityInfo.packageName }
             .filter { it != appContext.packageName }
             .toSet()
@@ -95,8 +78,36 @@ class AppPolicyStore(context: Context, preferencesName: String = "remote_app_pol
 
     companion object {
         private const val KEY_PACKAGES = "allowed_packages"
-        private const val KEY_ALL = "allow_all"
+        private const val LEGACY_KEY_ALL = "allow_all"
     }
+}
+
+internal const val ANDROID_PER_USER_RANGE = 100_000
+
+internal fun userIdOfUid(uid: Int): Int = if (uid < 0) 0 else uid / ANDROID_PER_USER_RANGE
+
+internal fun hostUserId(): Int = userIdOfUid(Process.myUid())
+
+internal fun appPolicyKey(packageName: String, userId: Int, hostUser: Int = hostUserId()): String =
+    if (userId == hostUser) packageName else "$packageName@u$userId"
+
+internal fun appPolicyPackage(key: String): String =
+    key.substringBefore("@u")
+
+internal fun appPolicyUser(key: String, hostUser: Int = hostUserId()): Int {
+    val idx = key.lastIndexOf("@u")
+    if (idx <= 0 || idx + 2 >= key.length) return hostUser
+    return key.substring(idx + 2).toIntOrNull()?.takeIf { it >= 0 } ?: hostUser
+}
+
+// Filter before deduplication: two profiles can expose identical flattened component names.
+internal fun PackageManager.hostLauncherActivities(): List<ResolveInfo> {
+    val user = Process.myUserHandle()
+    return queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .filter { entry ->
+            val uid = entry.activityInfo?.applicationInfo?.uid ?: return@filter false
+            uid >= 0 && UserHandle.getUserHandleForUid(uid) == user
+        }
 }
 
 internal fun Context.selfTestComponent(): ComponentName? {

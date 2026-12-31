@@ -37,7 +37,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -66,7 +65,6 @@ final class VirtualDisplayController {
     private static final long KEYBOARD_CONNECT_MS = 900;
     /** How long an editor that just took focus may take to reach the selected keyboard. */
     private static final long KEYBOARD_SETTLE_MS = 250;
-    private static final long KEYBOARD_CHECK_INTERVAL_MS = 3_000;
     private static final String WAKE_LOCK_TAG = "DDRemote:Display";
     private static final int SCREEN_BRIGHT_WAKE_LOCK = 0x0000000a;
     private static final int ACQUIRE_CAUSES_WAKEUP = 0x10000000;
@@ -92,6 +90,12 @@ final class VirtualDisplayController {
     }
 
     private Context context;
+    private volatile IRemoteAppLauncher appLauncher;
+
+    void setAppLauncher(IRemoteAppLauncher launcher) {
+        appLauncher = launcher;
+    }
+
     private Object virtualDevice;
     private volatile boolean deviceKeyboard;
     private volatile Object virtualTouchscreen;
@@ -134,7 +138,7 @@ final class VirtualDisplayController {
                     permissionControllerPackage = (String) name;
                 } else {
                     android.content.pm.ResolveInfo info = pm.resolveActivity(
-                            new android.content.Intent("android.content.pm.action.REQUEST_PERMISSIONS"),
+                            new Intent("android.content.pm.action.REQUEST_PERMISSIONS"),
                             android.content.pm.PackageManager.MATCH_SYSTEM_ONLY);
                     permissionControllerPackage = info != null && info.activityInfo != null
                             ? info.activityInfo.packageName : null;
@@ -157,9 +161,31 @@ final class VirtualDisplayController {
     synchronized boolean setAllowedPackages(Set<String> packages) {
         boolean removed = !packages.containsAll(allowedPackages);
         allowedPackages = Set.copyOf(packages);
+        int engineUser = engineUserOrZero();
+        java.util.Set<Integer> profiles = new java.util.HashSet<>();
+        for (String key : allowedPackages) {
+            int user = ProfileLaunch.policyUser(key, engineUser);
+            if (user >= 0 && user != engineUser) profiles.add(user);
+        }
+        DisplayContentInspector.setAllowedProfiles(profiles);
         invalidateAllowedContentCache();
-        if (removed) releaseDisplay();
+        if (removed) {
+            releaseKeyboard();
+            releaseDisplay();
+        }
         return removed;
+    }
+
+    private static int engineUserOrZero() {
+        try {
+            return DisplayContentInspector.engineUserId();
+        } catch (ReflectiveOperationException ignored) {
+            return 0;
+        }
+    }
+
+    private boolean isPackageAllowed(String packageName, int user) {
+        return DisplayContentInspector.appPolicyAllows(packageName, user, engineUserOrZero(), allowedPackages);
     }
 
     private boolean allowedContent() {
@@ -176,8 +202,8 @@ final class VirtualDisplayController {
         return allowed;
     }
 
-    Set<String> audioPackages(ActivityManager manager) {
-        return DisplayContentInspector.audioPackages(manager, getDisplayId(), allowedPackages, HOME.getPackageName());
+    Set<DisplayContentInspector.AppUser> audioTargets(ActivityManager manager) {
+        return DisplayContentInspector.audioTargets(manager, getDisplayId(), allowedPackages, HOME.getPackageName());
     }
 
     private int width;
@@ -204,7 +230,7 @@ final class VirtualDisplayController {
     private DisplayImePolicy imePolicy;
     private final RemoteKeyboard keyboard = new RemoteKeyboard(HOME.getPackageName(),
             new java.io.File(EngineMain.DIRECTORY, "owner-keyboard"));
-    private volatile long lastKeyboardCheckAtMs;
+    private volatile Object keyboardSession;
     private boolean pointerDown;
     private final VirtualTouchGesture virtualGesture = new VirtualTouchGesture(this::sendVirtualTouch);
     private int lastPointerX;
@@ -693,25 +719,24 @@ final class VirtualDisplayController {
     void selectKeyboardLater() {
         int id = getDisplayId();
         if (deviceKeyboard || id <= Display.DEFAULT_DISPLAY) return;
+        Object session = new Object();
+        keyboardSession = session;
         backWatch.execute(() -> {
-            if (!deviceKeyboard && id == getDisplayId()) keyboard.select();
+            synchronized (keyboard) {
+                if (session == keyboardSession && !deviceKeyboard && id == getDisplayId()) keyboard.select();
+            }
         });
     }
 
-    /** Checks now and then, off the input thread, that the owner has not switched the keyboard back meanwhile. */
-    private void ensureKeyboardLater() {
-        long now = SystemClock.uptimeMillis();
-        if (now - lastKeyboardCheckAtMs < KEYBOARD_CHECK_INTERVAL_MS) return;
-        lastKeyboardCheckAtMs = now;
-        selectKeyboardLater();
-    }
-
-    /** Gives the owner's keyboard back. Called when no controller uses the display any more. */
+    // After a manual keyboard change, only explicit text input may select us again. Ordinary
+    // touches must not change the phone's keyboard. Invalidate queued work before teardown.
     void releaseKeyboardLater() {
+        keyboardSession = null;
         if (!deviceKeyboard) backWatch.execute(keyboard::restore);
     }
 
     void releaseKeyboard() {
+        keyboardSession = null;
         if (!deviceKeyboard) keyboard.restore();
     }
 
@@ -1061,17 +1086,19 @@ final class VirtualDisplayController {
     }
 
     /** Brings an app's task on the virtual display to the front; reopens the app if the task cannot be moved. */
-    boolean openTask(int taskId, ComponentName component) {
+    boolean openTask(int taskId, ComponentName component, int user) {
         int id = getDisplayId();
-        if (component == null || !allowedPackages.contains(component.getPackageName())) return fail("app_not_allowed");
+        if (component == null || user < 0 || !isPackageAllowed(component.getPackageName(), user)) {
+            return fail("app_not_allowed");
+        }
         if (!acceptsInteractiveDisplay(id)) return false;
         try {
-            if (DisplayContentInspector.openVirtualTask(id, taskId, component, HOME)) return true;
+            if (DisplayContentInspector.openVirtualTask(id, taskId, component, user, HOME)) return true;
         } catch (Throwable t) {
             Log.w(TAG, "could not move the task to the front", t);
         }
         try {
-            return launchActivity(component) == Launch.STARTED;
+            return launchActivity(component, user) == Launch.STARTED;
         } catch (Throwable t) {
             return fail(safeMessage(t));
         }
@@ -1084,13 +1111,15 @@ final class VirtualDisplayController {
     }
 
     boolean launchHome() throws Exception {
-        return launchActivity(HOME) == Launch.STARTED;
+        return launchActivity(HOME, engineUserOrZero()) == Launch.STARTED;
     }
 
     enum Launch { REJECTED, UNCONFIRMED, STARTED }
 
-    Launch launchActivity(ComponentName component) throws Exception {
-        if (!component.equals(HOME) && !allowedPackages.contains(component.getPackageName())) {
+    Launch launchActivity(ComponentName component, int user) throws Exception {
+        int engineUser = engineUserOrZero();
+        boolean isHome = user == engineUser && component.equals(HOME);
+        if (!isHome && !isPackageAllowed(component.getPackageName(), user)) {
             fail("app_not_allowed");
             return Launch.REJECTED;
         }
@@ -1101,64 +1130,61 @@ final class VirtualDisplayController {
         if (!prepareDisplay("launch", false)) {
             throw new IllegalStateException("virtual display is not interactive");
         }
-        // Pin the launch to the host profile and send the same explicit MAIN intent as a launcher.
-        // An unqualified start may bring up a profile chooser when a cloned app is installed.
-        int user = DisplayContentInspector.engineUserId();
-        boolean launcher = !HOME.getPackageName().equals(component.getPackageName());
-        Process process = launchCommand(user, id, component.flattenToString(), launcher)
-                .redirectErrorStream(true)
-                .start();
-        if (!process.waitFor(8, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            throw new IllegalStateException("Android activity launch timed out");
-        }
-        String output;
-        try (InputStream input = process.getInputStream()) {
-            output = new String(input.readNBytes(8192), StandardCharsets.UTF_8);
-        }
-        invalidateAllowedContentCache();
-        if (process.exitValue() != 0 || output.contains("Error:")) {
-            fail("Android could not start the selected activity");
+        boolean launcher = !(user == engineUser && HOME.getPackageName().equals(component.getPackageName()));
+        // Launch explicit components via shell `am start --user <user> --display <id> -n <component>`.
+        // This supports secondary profiles directly and avoids profile choosers intercepting LauncherApps.
+        if (!startInternalActivity(id, component, user)) {
             return Launch.REJECTED;
         }
+        invalidateAllowedContentCache();
         lastLaunchedComponent = component.flattenToShortString();
         // Internal activities are explicit, protected targets. Home can still be waiting for the lock
         // transition to finish and must not make the server release the display while it settles.
         if (!launcher) return Launch.STARTED;
-        // am also exits successfully for a resolver, or when a task stayed on a different display.
-        long deadline = SystemClock.uptimeMillis() + 1000L;
+        // An accepted start is not proof of the foreground profile or display.
+        String permPkg = permissionControllerPackage();
+        String expectedKey = ProfileLaunch.policyKey(component.getPackageName(), user, engineUser);
+        long deadline = SystemClock.uptimeMillis() + 2500L;
         do {
             if (id != getDisplayId()) {
                 fail("virtual display unavailable");
                 return Launch.UNCONFIRMED;
             }
-            ComponentName top = DisplayContentInspector.allowedForeground(
-                    id, allowedPackages, HOME, permissionControllerPackage());
-            if (top != null && top.getPackageName().equals(permissionControllerPackage())) {
-                // Only accept an Android permission prompt backed by the requested app.
-                top = DisplayContentInspector.allowedForeground(
-                        id, Set.of(component.getPackageName()), HOME, permissionControllerPackage());
+            DisplayContentInspector.Foreground top = DisplayContentInspector.allowedForeground(
+                    id, allowedPackages, HOME, permPkg);
+            if (top != null && top.component.getPackageName().equals(permPkg)) {
+                // Only accept an Android permission prompt backed by the requested app + profile.
+                top = DisplayContentInspector.allowedForeground(id, Set.of(expectedKey), HOME, permPkg);
             }
-            if (top != null && launchReachedTarget(component.getPackageName(), top.getPackageName(),
-                    permissionControllerPackage())) {
+            if (top != null
+                    && launchReachedTarget(component.getPackageName(), top.component.getPackageName(), permPkg)
+                    && (top.userId == user || top.component.getPackageName().equals(permPkg))) {
                 invalidateAllowedContentCache();
                 return Launch.STARTED;
             }
             SystemClock.sleep(40);
         } while (SystemClock.uptimeMillis() < deadline);
-        fail("Android could not start the selected activity");
+        fail("launch_target_unconfirmed");
         return Launch.UNCONFIRMED;
     }
 
-    static ProcessBuilder launchCommand(int user, int display, String component, boolean launcher) {
-        if (user < 0 || display <= Display.DEFAULT_DISPLAY) throw new IllegalArgumentException("invalid launch target");
-        ProcessBuilder command = new ProcessBuilder("/system/bin/am", "start",
-                "--user", String.valueOf(user), "--display", String.valueOf(display), "-n", component);
-        if (launcher) {
-            Collections.addAll(command.command(), "-a", Intent.ACTION_MAIN, "-c", Intent.CATEGORY_LAUNCHER,
-                    "-f", String.valueOf(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+    private boolean startInternalActivity(int display, ComponentName component, int user) throws Exception {
+        Process process = internalLaunchCommand(user, display, component.flattenToString())
+                .redirectErrorStream(true).start();
+        if (!process.waitFor(8, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("Android activity launch timed out");
         }
-        return command;
+        try (InputStream input = process.getInputStream()) {
+            String output = new String(input.readNBytes(8192), StandardCharsets.UTF_8);
+            return process.exitValue() == 0 && !output.contains("Error:") || fail("launch_activity_unavailable");
+        }
+    }
+
+    static ProcessBuilder internalLaunchCommand(int user, int display, String component) {
+        if (user < 0 || display <= Display.DEFAULT_DISPLAY) throw new IllegalArgumentException("invalid launch target");
+        return new ProcessBuilder("/system/bin/am", "start",
+                "--user", String.valueOf(user), "--display", String.valueOf(display), "-n", component);
     }
 
     static boolean launchReachedTarget(String pkg, String topPkg, String permissionController) {
@@ -1196,6 +1222,7 @@ final class VirtualDisplayController {
         b.putBoolean("querySucceeded", snap.querySucceeded);
         b.putInt("activityCount", snap.activityCount);
         b.putString("topComponent", snap.topComponent);
+        b.putInt("topUserId", snap.topUserId);
         b.putString("defaultTopComponent", snap.defaultTopComponent);
         b.putBoolean("leakedToDefaultDisplay", leakedToDefaultDisplay(snap, lastLaunchedComponent));
         b.putLong("frameAtMs", latestFrameAtMs);
@@ -1249,7 +1276,6 @@ final class VirtualDisplayController {
     boolean tap(int x, int y) {
         int id = getDisplayId();
         if (!acceptsInteractive(id, true)) return false;
-        ensureKeyboardLater();
         synchronized (inputLock) {
             try {
                 resetStuckPointerLocked(id);
@@ -1286,8 +1312,6 @@ final class VirtualDisplayController {
                 && (actionIndex < 0 || actionIndex >= count)) {
             return false;
         }
-        // A tap may focus an editor: have the DD-Remote keyboard ready for it, as the owner may have switched back.
-        if (action == MotionEvent.ACTION_DOWN) ensureKeyboardLater();
         synchronized (inputLock) {
             long now = SystemClock.uptimeMillis();
             if (action == MotionEvent.ACTION_DOWN) {
@@ -1479,9 +1503,9 @@ final class VirtualDisplayController {
         backWatch.execute(() -> {
             SystemClock.sleep(BACK_SETTLE_MS);
             if (pictureMark() != before || inputSerial != serial || getDisplayId() != id) return;
-            ComponentName top = DisplayContentInspector.allowedForeground(
+            DisplayContentInspector.Foreground top = DisplayContentInspector.allowedForeground(
                     id, allowedPackages, HOME, permissionControllerPackage());
-            if (top == null || top.equals(HOME)) return;
+            if (top == null || (top.userId == engineUserOrZero() && top.component.equals(HOME))) return;
             try {
                 launchHome();
             } catch (Throwable t) {
@@ -1502,11 +1526,12 @@ final class VirtualDisplayController {
      * only when Android gives the keyboard no editor connection.
      */
     boolean text(String text, IRemoteTextInput ime) throws android.os.RemoteException {
+        Object session = keyboardSession;
         int id = getDisplayId();
         if (!acceptsInteractive(id)) return false;
         if (text == null || text.isEmpty()) return true;
 
-        int result = typeThroughKeyboard(ime, id, text, false);
+        int result = typeThroughKeyboard(ime, id, text, false, session);
         if (result == RemoteInputMethod.COMMITTED) return true;
         if (result == RemoteInputMethod.REJECTED) {
             Log.w(TAG, "The focused editor refused the text");
@@ -1529,6 +1554,7 @@ final class VirtualDisplayController {
      * it appears there while the user types. Empty text removes it. Finished text then arrives through [text].
      */
     boolean compose(String text, IRemoteTextInput ime) throws android.os.RemoteException {
+        Object session = keyboardSession;
         int id = getDisplayId();
         if (!acceptsInteractive(id)) return false;
         boolean clearing = text == null || text.isEmpty();
@@ -1537,20 +1563,27 @@ final class VirtualDisplayController {
             return ime == null || sendToKeyboard(ime, id, "", true) != RemoteInputMethod.REJECTED
                     || fail("text_commit_failed");
         }
-        return typeThroughKeyboard(ime, id, text, true) == RemoteInputMethod.COMMITTED || fail("text_commit_failed");
+        return typeThroughKeyboard(ime, id, text, true, session) == RemoteInputMethod.COMMITTED || fail("text_commit_failed");
     }
 
     /**
      * Hands text to the DD-Remote keyboard. When the editor has no connection to it yet, for example because the
      * owner switched keyboards on the phone, it is selected again and given a moment to connect.
      */
-    private int typeThroughKeyboard(IRemoteTextInput ime, int id, String text, boolean composing)
+    private int typeThroughKeyboard(IRemoteTextInput ime, int id, String text, boolean composing, Object session)
             throws android.os.RemoteException {
         if (ime == null) return RemoteInputMethod.NO_TARGET;
         int result = sendToKeyboard(ime, id, text, composing);
         if (result != RemoteInputMethod.NO_TARGET) return result;
-        boolean wasSelected = deviceKeyboard || keyboard.selected();
-        if (!wasSelected && !keyboard.select()) return RemoteInputMethod.NO_TARGET;
+        boolean wasSelected = deviceKeyboard;
+        if (!wasSelected) {
+            synchronized (keyboard) {
+                // The editor callback can return after disconnection or a display replacement.
+                if (session == null || session != keyboardSession || id != getDisplayId()) return RemoteInputMethod.NO_TARGET;
+                wasSelected = keyboard.selected();
+                if (!wasSelected && !keyboard.select()) return RemoteInputMethod.NO_TARGET;
+            }
+        }
         long deadline = SystemClock.uptimeMillis() + (wasSelected ? KEYBOARD_SETTLE_MS : KEYBOARD_CONNECT_MS);
         while (SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(40);
@@ -1674,17 +1707,17 @@ final class VirtualDisplayController {
         inputUid = -1;
         // Policy-consumed DOWN can return success. Check before injection, without replaying taps.
         boolean wake = gestureStart && !isInteractiveFast();
-        if (!keepAwake("input", wake, DisplayUse.INPUT)) return fail("virtual display is not interactive");
-        ComponentName foreground = DisplayContentInspector.allowedForeground(
+        if (!keepAwake("input", wake, DisplayUse.INPUT)) {
+            return fail(targetDisplayId == getDisplayId()
+                    ? "virtual display is not interactive" : "virtual display unavailable");
+        }
+        if (targetDisplayId != getDisplayId()) return fail("virtual display unavailable");
+        DisplayContentInspector.Foreground foreground = DisplayContentInspector.allowedForeground(
                 targetDisplayId, allowedPackages, HOME, permissionControllerPackage());
         if (foreground == null) return fail("app_not_allowed");
-        try {
-            inputPackage = foreground.getPackageName();
-            inputUid = resolveContext().getPackageManager().getPackageUid(inputPackage, 0);
-            return inputUid >= 0;
-        } catch (android.content.pm.PackageManager.NameNotFoundException error) {
-            return fail("app_not_allowed");
-        }
+        inputPackage = foreground.component.getPackageName();
+        inputUid = ProfileLaunch.resolvePackageUid(resolveContext(), inputPackage, foreground.userId, engineUserOrZero());
+        return inputUid >= 0 || fail("app_not_allowed");
     }
 
     // An independent display can still render while global interactivity blocks input on a locked phone.
@@ -1712,7 +1745,7 @@ final class VirtualDisplayController {
                 return isVirtualDisplayOn();
             }
             long now = SystemClock.uptimeMillis();
-            if (use == DisplayUse.INPUT && !forceWake && lastInteractiveAtMs != 0L
+            if (use == DisplayUse.INPUT && !forceWake && isVirtualDisplayOn() && lastInteractiveAtMs != 0L
                     && now - lastInteractiveAtMs < INTERACTIVE_REUSE_MS) return true;
             BooleanSupplier inputInteractive = () -> isInputInteractive(pm);
             if (!forceWake && use.ready(isVirtualDisplayOn(), inputInteractive)) {
@@ -1763,7 +1796,7 @@ final class VirtualDisplayController {
         VirtualDisplay current = display;
         if (current == null || displayId <= Display.DEFAULT_DISPLAY) return false;
         Display target = current.getDisplay();
-        return target != null && target.getDisplayId() == displayId && target.getState() == Display.STATE_ON;
+        return target != null && target.isValid() && target.getDisplayId() == displayId && target.getState() == Display.STATE_ON;
     }
 
     private boolean hasIndependentDisplayGroup() {
@@ -1814,17 +1847,23 @@ final class VirtualDisplayController {
         }
     }
 
+    // Only the target display can veto input here. On older systems a locked physical
+    // screen can make the global flag false even for an active, independent display.
+    // The caller still checks STATE_ON, ownership and the allowed foreground app.
+    static boolean inputReady(Boolean displayInteractive) {
+        return !Boolean.FALSE.equals(displayInteractive);
+    }
+
     private boolean isInputInteractive(Object pm) {
-        try {
-            if (virtualTouchscreen == null && Build.VERSION.SDK_INT < 36
-                    && !((android.os.PowerManager) pm).isInteractive()) return false;
-            if (Build.VERSION.SDK_INT < 34) return true;
-            return (Boolean) pm.getClass().getMethod("isInteractive", int.class).invoke(pm, displayId);
-        } catch (Throwable ignored) {
-            // Before API 34 InputManager gates injected touch on global interactivity.
-            // An awake independent display group contributes to that state.
-            return ((android.os.PowerManager) pm).isInteractive();
+        Boolean interactive = null;
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                interactive = (Boolean) pm.getClass().getMethod("isInteractive", int.class).invoke(pm, displayId);
+            } catch (ReflectiveOperationException | SecurityException unsupported) {
+                // Without a per-display signal, Android decides when dispatching to this display.
+            }
         }
+        return inputReady(interactive);
     }
 
     private void wakeDisplayGroup(Object pm) {

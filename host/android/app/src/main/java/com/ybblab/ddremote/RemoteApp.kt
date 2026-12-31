@@ -36,6 +36,8 @@ class RemoteApp : Application(), AdbPairingHost {
         private set
     lateinit var trust: TrustStore
         private set
+    lateinit var assist: AssistCoordinator
+        private set
     lateinit var lock: AccessLock
         private set
     lateinit var appPolicy: AppPolicyStore
@@ -100,9 +102,17 @@ class RemoteApp : Application(), AdbPairingHost {
             }
         }
         trust = TrustStore(this, connectionLog, KeystoreVault(vaultDir, "trusted-controllers"))
+        assist = AssistCoordinator()
         accountless = TailnetManager(this, bridgeSecret) {
-            trust.listDevices().map { it.accountlessKey }.filter { it.isNotEmpty() }.distinct()
+            (trust.listDevices().map { it.accountlessKey } + assist.temporaryAccountlessKeys())
+                .filter { it.isNotEmpty() }
+                .distinct()
         }
+        assist.addListener(object : AssistCoordinator.Listener {
+            override fun onTemporaryPeersChanged() {
+                accountless.syncAllowedControllers()
+            }
+        })
         trust.addRevocationListener { accountless.syncAllowedControllers() }
         // The application context uses Android's default credential-encrypted storage.
         val lockPrefs = getSharedPreferences("access_lock", MODE_PRIVATE)

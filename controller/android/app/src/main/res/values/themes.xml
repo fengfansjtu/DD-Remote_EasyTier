@@ -3,7 +3,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <!-- design/ui.css canvas; DD-Remote has one light appearance. -->
-    <color name="canvas">#F5F6F8</color>
+    <color name="canvas">#F2F2F7</color>
     <style name="Theme.Controller" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@color/canvas</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

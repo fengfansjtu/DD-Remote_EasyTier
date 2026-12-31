@@ -27,7 +27,7 @@ Choose how to connect · No root required · Leaves your VPN slot free · Instal
 
 ## Key Differences from Upstream DD-Remote
 
-This repository has the same features as upstream 0.4.1, including Tailscale sign-in and Tailcat pairing. It adds an optional **EasyTier** network and installs side by side with the official apps:
+This repository has the same features as upstream 0.5.1, including Tailscale sign-in and Tailcat pairing. It adds an optional **EasyTier** network and installs side by side with the official apps:
 
 | Aspect | Upstream (`ybblab/DD-Remote`) | This Fork (`DD-Remote_EasyTier`) |
 | --- | --- | --- |
@@ -66,11 +66,12 @@ The iPhone and iPad controller does not include EasyTier. Use one of the other m
 ## Features
 
 - **Remote access with the phone locked.** Apps run on an isolated virtual display while the physical screen stays dark and media audio stays off the phone’s speakers.
+- **Remote Assist mode.** Works alongside the virtual display to help family or friends on their real screen, supporting initiation from either side and one-time accountless invitations, with a permission-free Dynamic Island, edge glow, View-only mode, instant pause, and owner-touch priority.
 - **No root required.** Choose wireless debugging, network debugging, Shizuku, or root.
 - **Only the apps you allow.** Apps you leave unselected are neither streamed nor available for remote input.
 - **Direct connections when available.** Connect over the same Wi-Fi network, peer-to-peer over the internet with WebRTC, or through an encrypted relay.
 - **Leaves your VPN slot free.** Tailscale and EasyTier are built into the app, so there is no separate VPN app and no DD-Remote account.
-- **One interface across five platforms.** The Controller shares the same web UI across macOS, Windows, Linux, Android, and iOS.
+- **One interface across five platforms.** The Controller shares the same web UI across macOS, Windows, Linux, Android, and iOS, with custom device nicknames and a bottom-bar Home shortcut.
 
 ## How it works
 
@@ -86,8 +87,9 @@ The Host runs the engine as Android’s shell user to create a virtual display, 
 - Five consecutive incorrect passwords automatically remove the Controller.
 - Tailscale sign-in state, the EasyTier secret and connection tokens are encrypted on the device and never appear in command-line arguments.
 - Devices in the same EasyTier network can reach only DD-Remote's port, and still need pairing and the access password.
+- Remote Assist requires fresh on-device approval every time (zero frames beforehand), protects the DD-Remote host app during sessions, strictly isolates physical and virtual video streams, and destroys grants immediately on screen lock or device revocation.
 - A persistent notification on the phone lets you disconnect with one tap; dismissing it stops remote access.
-- Connection and sensitive permission logs are encrypted on the phone and cannot be edited or deleted.
+- Remote Control, Remote Assist, and sensitive permission logs are encrypted on the phone and cannot be edited or deleted.
 
 See [SECURITY.md](../../SECURITY.md) for vulnerability reporting.
 
@@ -108,8 +110,9 @@ Self-signed Windows and macOS packages may trigger system warnings. The Mac app 
 
 1. Download release packages from [Releases](https://github.com/fengfansjtu/DD-Remote_EasyTier/releases) (`com.ybblab.ddremote.easytier` for Android Host, `com.ybblab.ddremote.controller.easytier` for Android Controller, plus Windows/macOS/Linux desktop packages).
 2. Grant wireless debugging / Shizuku permissions on the Host, then choose the same method under Add device on both sides and pair. On iOS, [self-signing is required](../en/ios-install.md).
-3. After the first password unlock, enable Device authentication to use Face ID, Touch ID, Windows Hello or Android system authentication automatically. Choose **Use access password** to switch back. Linux uses the access password.
-4. Manage each pairing in **Settings → Device authentication**. Biometric data stays on the controller. Changing the password or revoking the pairing invalidates the authorization.
+3. Tap a device in the Controller to choose **Remote control** or **Remote assist** inline and set custom nicknames, or create a one-time accountless assist invitation directly on the Host phone.
+4. After the first password unlock, enable Device authentication to use Face ID, Touch ID, Windows Hello or Android system authentication automatically. Choose **Use access password** to switch back. Linux uses the access password.
+5. Manage each pairing in **Settings → Device authentication**. Biometric data stays on the controller. Changing the password or revoking the pairing invalidates the authorization.
 
 ## Building from source
 

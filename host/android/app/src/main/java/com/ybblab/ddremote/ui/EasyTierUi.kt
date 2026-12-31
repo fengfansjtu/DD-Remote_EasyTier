@@ -74,28 +74,29 @@ internal fun EasyTierConnectionSetting(app: RemoteApp, remoteEnabled: Boolean) {
         onConfirm = { confirmReset = false; app.easytier.resetConfig() },
         onDismiss = { confirmReset = false },
     )
+    val statusDotColor = when {
+        running -> if (state.online) Ink.live else StatusWarning
+        state.status == EasyTierState.Status.ERROR -> StatusError
+        else -> null
+    }
     Card {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconTile(RemoteIcons.Globe)
-            Column(Modifier.weight(1f).padding(start = 11.dp, end = 8.dp)) {
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(stringResource(R.string.ui_setup_easytier_title), style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold, color = Ink.primary)
+                    fontWeight = FontWeight.Medium, color = Ink.primary)
                 val status = easyTierStatusText(state, app.easytier.enabled, config.isConfigured)
                 val peers = if (running && state.peerCount > 0) " · " + stringResource(R.string.ui_easytier_peers_count, state.peerCount) else ""
                 Text(status + peers, style = MaterialTheme.typography.bodySmall, color = Ink.secondary,
                     modifier = Modifier.padding(top = 2.dp))
             }
             when {
-                running && state.online -> StatusPill(stringResource(R.string.ui_easytier_connected), Ink.live)
-                running -> StatusPill(stringResource(R.string.ui_easytier_connecting), StatusWarning)
                 state.status == EasyTierState.Status.STARTING ->
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ink.secondary)
-                state.status == EasyTierState.Status.ERROR ->
-                    StatusPill(stringResource(R.string.ui_network_error_short), StatusError)
-                else -> StatusPill(stringResource(R.string.ui_easytier_off), Ink.secondary, showDot = false)
+                statusDotColor != null -> StateDot(statusDotColor, size = 7.dp)
             }
         }
     }

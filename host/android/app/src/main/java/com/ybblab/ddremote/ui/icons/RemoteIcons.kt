@@ -545,6 +545,25 @@ internal object RemoteIcons {
         )
     }
 
+    // Lucide: screen-share (dedicated icon for Remote Assist).
+    val ScreenShare: ImageVector by lazy {
+        outlineIcon("ScreenShare",
+            "M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3",
+            "M8 21h8",
+            "M12 17v4",
+            "m17 8 5-5",
+            "M17 3h5v5",
+        )
+    }
+
+    // Lucide: key-round (dedicated icon for system shell authorization / access).
+    val KeyRound: ImageVector by lazy {
+        outlineIcon("KeyRound",
+            "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z",
+            "M16.5 7.5a.5.5 0 1 0 0 1a.5.5 0 1 0 0-1",
+        )
+    }
+
     // Lucide: sliders-horizontal.
     val Sliders: ImageVector by lazy {
         outlineIcon("Sliders",

@@ -156,6 +156,7 @@ object SecurityAlerts {
         kind: String,
         appLabel: String,
         packageName: String,
+        userId: Int,
         devices: List<String>,
         reuseId: Int? = null,
     ): Int {
@@ -179,7 +180,8 @@ object SecurityAlerts {
                         id,
                         Intent(context, RemoteService::class.java)
                             .setAction(RemoteService.ACTION_CLOSE_APP)
-                            .putExtra(RemoteService.EXTRA_PACKAGE, packageName),
+                            .putExtra(RemoteService.EXTRA_PACKAGE, packageName)
+                            .putExtra(RemoteService.EXTRA_USER_ID, userId),
                     ),
                 )
                 .addAction(
@@ -259,7 +261,50 @@ object SecurityAlerts {
         runCatching { mgr.cancel(sessionNotifId(sessionId)) }
     }
 
+    /** High-priority alert for an incoming Remote Assist request so the owner can approve or decline immediately. */
+    fun assistRequest(context: Context, requestId: String, controllerName: String, fromHostOffer: Boolean) {
+        val name = controllerName.ifBlank { context.getString(R.string.ui_unknown_device) }
+        val openConsent = Intent(context, AssistConsentActivity::class.java)
+            .putExtra(AssistConsentActivity.EXTRA_REQUEST_ID, requestId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val openPending = PendingIntent.getActivity(
+            context,
+            ASSIST_REQUEST_NOTIF_ID,
+            openConsent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val declineIntent = Intent(context, RemoteService::class.java)
+            .setAction(RemoteService.ACTION_ASSIST_DECLINE)
+            .putExtra(RemoteService.EXTRA_ASSIST_REQUEST_ID, requestId)
+        val title = context.getString(
+            if (fromHostOffer) R.string.assist_confirm_title else R.string.assist_request_title,
+        )
+        val text = context.getString(
+            if (fromHostOffer) R.string.assist_confirm_notif_text else R.string.assist_request_notif_text,
+            name,
+        )
+        post(context, ASSIST_REQUEST_NOTIF_ID) {
+            standalone(context, NotificationGate.CHANNEL_SECURITY, ASSIST_REQUEST_NOTIF_ID, title, text)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(openPending)
+                .setFullScreenIntent(openPending, true)
+                .addAction(0, context.getString(R.string.assist_review), openPending)
+                .addAction(0, context.getString(R.string.assist_decline), serviceIntent(context, ASSIST_REQUEST_NOTIF_ID + 1, declineIntent))
+                .setAutoCancel(true)
+                .setTimeoutAfter(AssistCoordinator.REQUEST_LIFETIME_MS)
+                .build()
+        }
+    }
+
+    fun cancelAssistRequest(context: Context) {
+        val mgr = manager(context) ?: return
+        runCatching { mgr.cancel(ASSIST_REQUEST_NOTIF_ID) }
+    }
+
     private fun sessionNotifId(sessionId: String): Int = 9000 + (sessionId.hashCode() and 0x7FFFFFFF) % 10_000
+
+    private const val ASSIST_REQUEST_NOTIF_ID = 8425
 
     private fun formatBriefDuration(context: Context, ms: Long): String {
         val totalSeconds = (ms / 1000L).coerceAtLeast(1L)

@@ -67,6 +67,10 @@ class ConnectionLog(
          * "firstMs" and "lastMs", with its "package" and "label" and the "sessions" connected when it was reported.
          */
         const val APP_ACCESS = "app_access"
+        const val ASSIST_START = "assist_start"
+        const val ASSIST_EVENT = "assist_event"
+        const val ASSIST_END = "assist_end"
+        const val ASSIST_DECLINED = "assist_declined"
     }
 
     data class Entry(val seq: Long, val timeMs: Long, val type: String, val data: JSONObject)

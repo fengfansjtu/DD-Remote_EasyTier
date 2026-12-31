@@ -24,6 +24,9 @@ object LogDigest {
         }
     }
 
+    /** Whether a recorded session was isolated virtual-screen remote control or physical-screen remote assist. */
+    enum class Mode { CONTROL, ASSIST }
+
     sealed interface Event {
         val timeMs: Long
         data class Unlocked(override val timeMs: Long) : Event
@@ -38,7 +41,10 @@ object LogDigest {
         data class Access(
             override val timeMs: Long, val kind: String, val label: String, val packageName: String, val count: Int, val firstMs: Long,
         ) : Event
-        data class Ended(override val timeMs: Long) : Event
+        data class AssistPermissionChanged(override val timeMs: Long, val permission: String) : Event
+        data class AssistPaused(override val timeMs: Long, val paused: Boolean) : Event
+        data class AssistOwnerTakeover(override val timeMs: Long) : Event
+        data class Ended(override val timeMs: Long, val reason: String = "") : Event
     }
 
     /** A permission an app used: how many times and, for the camera, microphone and ongoing location, for how long. */
@@ -56,8 +62,7 @@ object LogDigest {
     sealed interface Item {
         val timeMs: Long
 
-        /** One remote use: from the controller connecting until it left. [endMs] is null while it lasts or if the
-         * phone stopped before the end could be written. */
+        /** One remote session (remote control or remote assist): from connecting until ending. */
         data class Use(
             val session: String,
             val device: Device,
@@ -68,6 +73,20 @@ object LogDigest {
             val events: List<Event>,
             /** Each app the use touched, in the order it first appeared. */
             val summary: List<AppUse> = emptyList(),
+            val mode: Mode = Mode.CONTROL,
+            val permission: String = "",
+            val initiator: String = "",
+            val temporaryGuest: Boolean = false,
+            val endReason: String = "",
+        ) : Item
+
+        /** A Remote Assist request was declined by the owner, expired, or blocked by lock screen. */
+        data class AssistDeclined(
+            override val timeMs: Long,
+            val device: Device,
+            val reason: String,
+            val permission: String,
+            val initiator: String,
         ) : Item
 
         data class Paired(override val timeMs: Long, val device: Device, val via: String) : Item
@@ -164,7 +183,8 @@ object LogDigest {
                     front?.let { (acc, since) -> acc.foregroundMs += (event.timeMs - since).coerceAtLeast(0) }
                     front = null
                 }
-                is Event.Unlocked, is Event.Connected, is Event.RouteChanged -> Unit
+                is Event.Unlocked, is Event.Connected, is Event.RouteChanged,
+                is Event.AssistPermissionChanged, is Event.AssistPaused, is Event.AssistOwnerTakeover -> Unit
             }
         }
         front?.let { (acc, since) -> acc.foregroundMs += (end - since).coerceAtLeast(0) }
@@ -231,13 +251,15 @@ object LogDigest {
     /** How long a gap still counts as the same stretch of use. */
     const val MERGE_GAP_MS = 10 * 60_000L
 
-    /** Filter values of the log page: everything, remote uses only, or security events only. */
+    /** Filter values of the log page: all, remote control, remote assist, or security events. */
     const val FILTER_ALL = 0
-    const val FILTER_USES = 1
-    const val FILTER_SECURITY = 2
+    const val FILTER_CONTROL = 1
+    const val FILTER_ASSIST = 2
+    const val FILTER_SECURITY = 3
 
     fun passes(item: Item, filter: Int): Boolean = when (filter) {
-        FILTER_USES -> item is Item.Use
+        FILTER_CONTROL -> item is Item.Use && item.mode == Mode.CONTROL
+        FILTER_ASSIST -> (item is Item.Use && item.mode == Mode.ASSIST) || item is Item.AssistDeclined
         FILTER_SECURITY -> isSecurity(item)
         // A permission used while a controller was connected shows inside that use.
         else -> !(item is Item.SensitiveUse && item.attached) && !(item is Item.Access && item.attached)
@@ -261,7 +283,8 @@ object LogDigest {
         if (newer.timeMs - olderEnd > MERGE_GAP_MS) return false
         if (day(newer.timeMs, zone) != day(older.timeMs, zone)) return false
         return when (newer) {
-            is Item.Use -> older is Item.Use && sameDevice(newer.device, older.device)
+            is Item.Use -> older is Item.Use && newer.mode == older.mode && sameDevice(newer.device, older.device)
+            is Item.AssistDeclined -> older is Item.AssistDeclined && newer.reason == older.reason && sameDevice(newer.device, older.device)
             is Item.AuthFailed -> older is Item.AuthFailed && newer.transport == older.transport
             is Item.Refused -> older is Item.Refused && newer.reason == older.reason && sameDevice(newer.device, older.device)
             is Item.UnlockFailed -> older is Item.UnlockFailed && sameDevice(newer.device, older.device)
@@ -319,10 +342,28 @@ object LogDigest {
             var route: String,
             val appSet: LinkedHashSet<String>,
             val events: ArrayList<Event>,
+            val mode: Mode = Mode.CONTROL,
+            var permission: String = "",
+            val initiator: String = "",
+            val temporaryGuest: Boolean = false,
+            var endReason: String = "",
         ) {
             fun freeze(includeEvents: Boolean = true): Item.Use =
-                Item.Use(session, device, timeMs, endMs, route, appSet.toList(), if (includeEvents) events.toList() else emptyList(),
-                    summarize(events, endMs))
+                Item.Use(
+                    session = session,
+                    device = device,
+                    timeMs = timeMs,
+                    endMs = endMs,
+                    route = route,
+                    apps = appSet.toList(),
+                    events = if (includeEvents) events.toList() else emptyList(),
+                    summary = summarize(events, endMs),
+                    mode = mode,
+                    permission = permission,
+                    initiator = initiator,
+                    temporaryGuest = temporaryGuest,
+                    endReason = endReason,
+                )
         }
 
         private sealed interface Indexed {
@@ -333,6 +374,7 @@ object LogDigest {
         private val rows = TreeMap<Position, Indexed>()
         private val uses = HashMap<String, MutableUse>()
         private val sessionsByDevice = HashMap<String, MutableList<MutableUse>>()
+        private val openAssistByDevice = HashMap<String, String>()
         private val others = ArrayList<Item>()
         // Where each camera/microphone/location use still open sits in [others], so its end can fill it in.
         private val openSensitive = HashMap<String, Int>()
@@ -376,6 +418,97 @@ object LogDigest {
                     use.endMs = entry.timeMs
                     use.events.add(Event.Ended(entry.timeMs))
                 }
+                ConnectionLog.Type.ASSIST_START -> {
+                    val session = data.optString("session").ifEmpty { "assist-${entry.seq}" }
+                    val route = data.optString("route")
+                    val device = Device.of(data.optJSONObject("device"))
+                    val permission = data.optString("permission", "control")
+                    val initiator = data.optString("initiator", "controller")
+                    val temporary = data.optBoolean("temporary", false)
+                    val events = ArrayList<Event>(4)
+                    events.add(Event.Connected(entry.timeMs, route))
+                    val use = MutableUse(
+                        session = session,
+                        device = device,
+                        timeMs = entry.timeMs,
+                        endMs = null,
+                        route = route,
+                        appSet = LinkedHashSet(),
+                        events = events,
+                        mode = Mode.ASSIST,
+                        permission = permission,
+                        initiator = initiator,
+                        temporaryGuest = temporary,
+                    )
+                    uses[session] = use
+                    if (device.id.isNotEmpty()) openAssistByDevice[device.id] = session
+                    rows[position] = Indexed.Use(session)
+                    sessionsByDevice.getOrPut(device.id) { ArrayList() }.add(use)
+                }
+                ConnectionLog.Type.ASSIST_EVENT -> {
+                    val session = data.optString("session")
+                    uses[session]?.let { use ->
+                        when (data.optString("action")) {
+                            "permission_changed" -> {
+                                val perm = data.optString("permission", "control")
+                                use.permission = perm
+                                use.events.add(Event.AssistPermissionChanged(entry.timeMs, perm))
+                            }
+                            "paused" -> use.events.add(Event.AssistPaused(entry.timeMs, paused = true))
+                            "resumed" -> use.events.add(Event.AssistPaused(entry.timeMs, paused = false))
+                            "owner_takeover" -> use.events.add(Event.AssistOwnerTakeover(entry.timeMs))
+                        }
+                    }
+                }
+                ConnectionLog.Type.ASSIST_END -> {
+                    val device = Device.of(data.optJSONObject("device"))
+                    val explicitSession = data.optString("session")
+                    val targetSession = explicitSession.ifEmpty { openAssistByDevice.remove(device.id).orEmpty() }
+                    val reason = data.optString("reason")
+                    val existing = uses[targetSession]
+                    if (existing != null) {
+                        if (device.id.isNotEmpty() && openAssistByDevice[device.id] == targetSession) {
+                            openAssistByDevice.remove(device.id)
+                        }
+                        existing.endMs = entry.timeMs
+                        existing.endReason = reason
+                        val perm = data.optString("permission")
+                        if (perm.isNotEmpty()) existing.permission = perm
+                        existing.events.add(Event.Ended(entry.timeMs, reason))
+                    } else if (device.name.isNotEmpty() || device.id.isNotEmpty()) {
+                        // Standalone assist_end without matching start (e.g. legacy entries).
+                        val duration = data.optLong("durationMs", 0L).coerceAtLeast(0L)
+                        val startMs = (entry.timeMs - duration).coerceAtLeast(0L)
+                        val syntheticId = "assist-end-${entry.seq}"
+                        val events = arrayListOf<Event>(Event.Ended(entry.timeMs, reason))
+                        val use = MutableUse(
+                            session = syntheticId,
+                            device = device,
+                            timeMs = startMs,
+                            endMs = entry.timeMs,
+                            route = "",
+                            appSet = LinkedHashSet(),
+                            events = events,
+                            mode = Mode.ASSIST,
+                            permission = data.optString("permission", "control"),
+                            initiator = data.optString("initiator", "controller"),
+                            temporaryGuest = data.optBoolean("temporary", false),
+                            endReason = reason,
+                        )
+                        uses[syntheticId] = use
+                        rows[position] = Indexed.Use(syntheticId)
+                        sessionsByDevice.getOrPut(device.id) { ArrayList() }.add(use)
+                    }
+                }
+                ConnectionLog.Type.ASSIST_DECLINED -> others.add(
+                    Item.AssistDeclined(
+                        timeMs = entry.timeMs,
+                        device = Device.of(data.optJSONObject("device")),
+                        reason = data.optString("reason", "declined"),
+                        permission = data.optString("permission", "control"),
+                        initiator = data.optString("initiator", "controller"),
+                    ),
+                )
                 ConnectionLog.Type.PAIRED -> others.add(Item.Paired(entry.timeMs, Device.of(data.optJSONObject("device")), data.optString("via")))
                 ConnectionLog.Type.PAIR_REFUSED -> others.add(
                     Item.Refused(entry.timeMs, Device.of(data.optJSONObject("device")), data.optString("reason"), data.optInt("triesLeft")),
@@ -474,10 +607,10 @@ object LogDigest {
             for ((position, value) in rows.descendingMap()) {
                 if (position.timeMs >= skipUntil) continue
                 val item = when (value) {
-                    is Indexed.Use -> if (filter == FILTER_SECURITY) continue else null
+                    is Indexed.Use -> if (filter == FILTER_SECURITY) continue else uses.getValue(value.session).freeze(includeEvents = false)
                     is Indexed.Other -> others[value.index]
                 }
-                if (item != null && !passes(item, filter)) continue
+                if (!passes(item, filter)) continue
                 val day = day(position.timeMs, zone)
                 days.add(day)
                 // The rest of that day adds nothing; carry on from the day before it.
@@ -496,10 +629,21 @@ object LogDigest {
 
     fun matches(item: Item, terms: List<String>, day: String): Boolean {
         val values = when (item) {
-            is Item.Use -> listOf(item.device.name, item.device.model, item.route) + item.apps +
+            is Item.Use -> listOf(
+                item.device.name,
+                item.device.model,
+                item.route,
+                if (item.mode == Mode.ASSIST) "assist" else "control",
+                if (item.mode == Mode.ASSIST) "远程协助" else "远程控制",
+                item.permission,
+                item.initiator,
+                item.endReason,
+                if (item.temporaryGuest) "temporary" else "",
+            ) + item.apps +
                 item.events.filterIsInstance<Event.AppOpened>().map { it.component.substringBefore('/') } +
                 item.events.filterIsInstance<Event.SensitiveUse>().flatMap { listOf(it.label, it.kind) } +
                 item.events.filterIsInstance<Event.Access>().flatMap { listOf(it.label, it.packageName, it.kind) }
+            is Item.AssistDeclined -> listOf(item.device.name, item.device.model, item.reason, item.permission, item.initiator, "assist", "远程协助")
             is Item.Paired -> listOf(item.device.name, item.device.model, item.via)
             is Item.Refused -> listOf(item.device.name, item.device.model, item.reason)
             is Item.Removed -> listOf(item.device.name, item.device.model)

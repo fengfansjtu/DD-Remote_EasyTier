@@ -43,7 +43,7 @@
       pairFailed: '配对没有成功，请在 Android 设备上换一个配对码再试。', tooManyRequests: '请求过于频繁，请稍后再试。',
       operationFailed: '操作未完成，请检查虚拟屏幕或应用授权。',
       sessionLost: '连接已断开，正在重连。', noApps: 'Android 设备端尚未勾选允许远控的应用',
-      devicesTitle: 'Android 设备', current: '当前', allPhones: '全部 Android 设备', deviceHome: '返回设备列表', online: '在线', offline: '离线',
+      devicesTitle: 'Android 设备', current: '当前', allPhones: '全部 Android 设备', deviceHome: '返回设备列表', controllerHome: '返回主页', online: '在线', offline: '离线',
       devicesFoot: '点另一台在线的 Android 设备即可切换。', devicesFootBrowser: '在 DD远程 控制端中可以切换 Android 设备。',
       routeFoot: '线路由 DD远程 自动选择：能直连就直连，网络变化时自动切换。',
       catDisplay: '画质与分辨率', catMore: '更多设置',
@@ -55,14 +55,23 @@
       linkConnecting: n => n ? `正在连接 ${n}` : '正在连接 Android 设备', linkOpening: '正在打开虚拟屏幕', linkLost: '连接中断，正在重连',
       linkEngineAccess: 'Android 设备需要重新授权', linkEngineAccessHelp: 'Android 设备已在线，但 DD远程 还拿不到系统权限（无线调试、Shizuku 或 Root），所以暂时没有画面。请在该设备上打开 DD远程 完成授权，授权后画面会自动出现。',
       linkEngineFailed: 'Android 远程服务暂未恢复',
+      engineWifi: '请让被控设备重新连接 Wi-Fi，DD远程会自动重试无线调试。',
+      engineWirelessOff: '请在被控设备的开发者选项中打开无线调试。开启后会自动重连。',
+      engineWirelessPair: '请在被控设备上打开 DD远程，重新配对无线调试。',
+      engineWirelessRetry: '正在重新连接被控设备的无线调试，暂时无需重新配对。',
       linkEngineStartFailed: '启动远程引擎失败。请在被控端打开 DD远程检查授权，或重启远程服务。后台还会继续尝试。',
       linkEngineDisplayFailed: '远程引擎在线，但虚拟屏幕还没能恢复。请在被控端检查服务状态。',
+      linkEngineDisplayPermission: '被控设备的系统不允许创建独立可信虚拟屏幕。DD远程已停止尝试创建屏幕，请换用支持该功能的设备或系统。',
+      launchNotAllowed: '未获准打开此应用。请在被控设备上检查允许远控的应用列表。',
+      launchActivityUnavailable: '此应用在当前用户下不可用，请检查主应用是否已启用。',
+      launchUnconfirmed: '未能在虚拟屏幕打开主应用，请检查设备上是否出现了应用选择提示。',
       launchDisplayUnavailable: '虚拟屏幕还没准备好，暂时无法打开应用。',
       linkEngine: 'Android 设备正在恢复远程服务', linkEngineHelp: '等待 Android 设备恢复虚拟屏幕。如果持续无法恢复，请在 Android 设备上检查系统授权。',
       engineUnavailable: 'Android 设备的远程服务暂时没有响应。',
       textFailed: '文字未能输入 Android 设备，请重试。',
       inputFailed: 'Android 设备未能执行这次操作，请重试。',
       inputScreenUnavailable: '虚拟屏幕暂时无法操作。请稍等片刻再试。',
+      inputScreenGone: '虚拟屏幕已断开。请等待画面恢复后再试。',
       inputAppUnavailable: '当前应用还不能接收远程输入。请等应用打开，或在 Android 设备上检查允许远控的应用。',
       inputIgnored: '虚拟屏幕没有接收这次输入。请等画面更新后再试。',
       inputDenied: 'Android 系统拒绝了远程输入。请检查「开发者选项」中的模拟输入权限。若没有此项，请在被控端的 DD远程「授权方式」查看详情。',
@@ -100,6 +109,7 @@
       aboutTitle: '关于', aboutTagline: '安全远程访问你的 Android 设备', aboutVersion: v => v ? `版本 ${v}` : '', updateCheck: '检查更新',
       website: '官方网站', sourceCode: '开源代码', privacyTitle: '隐私政策', shortcutsTitle: '操作与快捷键', licensesTitle: '开源许可',
       homeSearch: '搜索应用', homeEmpty: '尚未勾选应用，请在 Android 设备上选择允许远控的应用。', homeNoMatch: '没有匹配的应用',
+      profileClone: '应用分身', profileWork: '工作资料', profilePrivate: '隐私空间',
       advancedTitle: '高级', lockScreen: '锁定', lockedTitle: '已锁定', unlockFailed: '没有解锁，请重试。',
       scTouchTitle: '鼠标与触控板', scRightClick: '右键 / 鼠标侧键返回', scBack: '返回上一页',
       scWheel: '滚轮 / 双指滑动', scScroll: '上下左右滚动', scPinch: 'Ctrl + 滚轮', scZoom: '双指缩放',
@@ -111,6 +121,47 @@
       priv3Title: '用到的外部网络服务', priv3Body: '跨网连接使用 Tailscale 服务、公共中继或你填写的 EasyTier 节点服务器来让设备相互找到，服务会处理网络地址。建立直连时，会向公共 STUN 服务器（哔哩哔哩、Cloudflare、Nextcloud、Google）查询公网地址，它们看不到画面和操作。',
       priv4Title: '保存在本地的内容', priv4Body: '配对令牌和已信任的安全校验码只保存在你自己的设备上，取消配对或移除信任后立即清除。',
       controllerDevice: '当前控制端',
+      assistWaitingTitle: '等待对方同意',
+      assistWaitingBody: '请在对方 Android 设备上点击「允许协助」',
+      assistOfferWaitingTitle: '等待对方开始共享',
+      assistOfferWaitingBody: '请在对方 Android 设备上点击「开始共享」',
+      assistPermissionLabel: '协助权限',
+      assistAllowControl: '允许控制',
+      assistViewOnly: '仅查看',
+      assistCancel: '取消请求',
+      assistRequestAgain: '重新请求协助',
+      assistSecurityFoot: '每次远程协助都需要机主在设备上重新授权；设备锁屏后会自动结束。',
+      assistDeclinedTitle: '机主拒绝了这次协助请求',
+      assistDeclinedBody: '对方没有同意本次远程协助。如需帮助，可确认后再发起请求。',
+      assistExpiredTitle: '协助请求已超时',
+      assistExpiredBody: '机主在有效期内未响应本次请求，可重新发送。',
+      assistScreenLockedTitle: '对方设备当前处于锁屏状态',
+      assistScreenLockedBody: '远程协助只能在设备解锁状态下进行，请先请机主解锁设备。',
+      assistBusyTitle: '对方当前无法接收新请求',
+      assistBusyBody: '对方设备正在进行另一次远程协助或已有待处理请求，请稍后再试。',
+      assistOfferUnavailableTitle: '协助邀请已失效',
+      assistOfferUnavailableBody: '这条协助邀请可能已被机主取消或已过期。',
+      assistRequestFailedTitle: '没能发送协助请求',
+      assistRequestFailedBody: '请确认对方 Android 设备在线后重试。',
+      assistPillLive: '远程协助中',
+      assistPillViewOnly: '远程协助 · 仅查看',
+      assistPillPaused: '机主已暂停远程控制',
+      assistPillOwnerTouch: '机主正在操作设备',
+      assistEndBtn: '结束协助',
+      assistEndedOwnerTitle: '机主已结束远程协助',
+      assistEndedOwnerBody: '本次协助授权已立即销毁，无法自动重新进入。',
+      assistEndedLockTitle: '设备已锁屏，远程协助已自动结束',
+      assistEndedLockBody: '为保护隐私，设备锁屏后会立即终止远程协助并销毁授权。',
+      assistEndedSelfTitle: '已结束本次远程协助',
+      assistEndedSelfBody: '本次协助授权已销毁。如需继续协助，请重新发起请求。',
+      assistEndedEngineTitle: '设备远程引擎已断开',
+      assistEndedEngineBody: '远程协助已结束，请在 Android 设备端检查授权状态后再重新请求。',
+      assistEndedAuthTitle: '本次协助授权已失效',
+      assistEndedAuthBody: '每次远程协助都需要重新获得机主授权。',
+      assistInputViewOnly: '当前为仅查看模式，无法操作对方设备。',
+      assistInputPaused: '机主已暂停远程控制，当前仅可观看画面。',
+      assistInputOwnerPriority: '机主正在操作设备，本地触摸优先。',
+      assistInputProtected: '此区域受本机安全保护，远端无法操作。',
     },
     en: {
       brand: 'DD-Remote', connecting: 'Connecting', connected: 'Connected', disconnected: 'Disconnected · retrying',
@@ -150,7 +201,7 @@
       pairFailed: 'Pairing did not work. Make a new code on the Android device and try again.', tooManyRequests: 'Too many attempts. Please try again shortly.',
       operationFailed: 'The action did not complete. Check the virtual screen or allowlist.',
       sessionLost: 'Connection lost. Reconnecting.', noApps: 'No apps allowed on the Android device yet',
-      devicesTitle: 'Android device', current: 'Current', allPhones: 'All Android devices', deviceHome: 'Back to device list', online: 'Online', offline: 'Offline',
+      devicesTitle: 'Android device', current: 'Current', allPhones: 'All Android devices', deviceHome: 'Back to device list', controllerHome: 'Controller home', online: 'Online', offline: 'Offline',
       devicesFoot: 'Tap another online Android device to switch to it.', devicesFootBrowser: 'Switch between Android devices in the DD-Remote app.',
       routeFoot: 'DD-Remote picks the fastest route that works and switches automatically when the network changes.',
       catDisplay: 'Quality & display', catMore: 'More',
@@ -162,14 +213,23 @@
       linkConnecting: n => n ? `Connecting to ${n}` : 'Connecting to Android device', linkOpening: 'Opening the virtual screen', linkLost: 'Connection lost, reconnecting',
       linkEngineAccess: 'The Android device needs permission again', linkEngineAccessHelp: 'The device is online, but DD-Remote cannot get its system permission yet (wireless debugging, Shizuku or root), so there is no picture. Open DD-Remote on the device to grant it; the picture appears by itself afterwards.',
       linkEngineFailed: 'Android remote service has not recovered',
+      engineWifi: 'Connect the Android device to Wi-Fi. DD-Remote will retry wireless debugging automatically.',
+      engineWirelessOff: 'Turn on wireless debugging in Developer options on the Android device. DD-Remote will reconnect automatically.',
+      engineWirelessPair: 'Open DD-Remote on the Android device and pair wireless debugging again.',
+      engineWirelessRetry: 'Reconnecting to wireless debugging. No need to pair again right now.',
       linkEngineStartFailed: 'The remote engine could not start. Check access in DD-Remote on the Android device or restart the remote service. Background retries will continue.',
       linkEngineDisplayFailed: 'The remote engine is online, but the virtual screen has not recovered. Check the service on the Android device.',
+      linkEngineDisplayPermission: 'Android refused permission to create an independent trusted virtual screen. DD-Remote has stopped trying to create it. Use a device or system build that supports it.',
+      launchNotAllowed: 'You are not allowed to open this app. Check the list of allowed apps on the Android device.',
+      launchActivityUnavailable: 'This app is unavailable in the current profile. Check that the main app is enabled.',
+      launchUnconfirmed: 'The main app did not open on the virtual screen. Check the device for an app chooser.',
       launchDisplayUnavailable: 'The virtual screen is not ready. Try opening the app again shortly.',
       linkEngine: 'The Android device is restarting its remote service', linkEngineHelp: 'Waiting for the virtual screen. If it stalls, check the system permission on the Android device.',
       engineUnavailable: "The Android device's remote service is not answering right now.",
       textFailed: 'The text could not be entered on the Android device. Try again.',
       inputFailed: 'The Android device could not complete that action. Try again.',
       inputScreenUnavailable: 'The virtual screen is temporarily unavailable for input. Try again in a moment.',
+      inputScreenGone: 'The virtual screen disconnected. Wait for the picture to return and try again.',
       inputAppUnavailable: 'The current app cannot receive remote input yet. Wait for it to open or check the list of allowed apps on the Android device.',
       inputIgnored: 'The virtual screen did not accept this input. Wait for the picture to update and try again.',
       inputDenied: 'Android blocked remote input. Check Developer options for simulated input. If unavailable, open Authorization in DD-Remote on the Android device.',
@@ -207,6 +267,7 @@
       aboutTitle: 'About', aboutTagline: "Secure remote access to your Android device", aboutVersion: v => v ? `Version ${v}` : '', updateCheck: 'Check for updates',
       website: 'Website', sourceCode: 'Source code', privacyTitle: 'Privacy policy', shortcutsTitle: 'Controls & shortcuts', licensesTitle: 'Open-source licenses',
       homeSearch: 'Search apps', homeEmpty: 'No apps selected yet. Choose allowed apps on the Android device.', homeNoMatch: 'No app matches',
+      profileClone: 'Clone', profileWork: 'Work', profilePrivate: 'Private',
       advancedTitle: 'Advanced', lockScreen: 'Lock', lockedTitle: 'Locked', unlockFailed: 'Not unlocked. Try again.',
       scTouchTitle: 'Mouse & trackpad', scRightClick: 'Right-click / mouse Back button', scBack: 'Back',
       scWheel: 'Scroll wheel / two-finger scroll', scScroll: 'Scroll', scPinch: 'Ctrl + scroll', scZoom: 'Pinch zoom',
@@ -218,6 +279,47 @@
       priv3Title: 'External network services used', priv3Body: 'Cross-network connections use Tailscale services, a public relay or the EasyTier peer servers you enter to help devices find each other. These services process network addresses. To set up a direct connection, public STUN servers (Bilibili, Cloudflare, Nextcloud and Google) are asked for public addresses; they never see the screen or input.',
       priv4Title: 'Stored locally', priv4Body: 'Pairing tokens and trusted verification codes stay only on your devices and are deleted as soon as you unpair or remove trust.',
       controllerDevice: 'This controller',
+      assistWaitingTitle: 'Waiting for approval',
+      assistWaitingBody: 'Tap Allow on the Android device to start sharing.',
+      assistOfferWaitingTitle: 'Waiting to start sharing',
+      assistOfferWaitingBody: 'Tap Start sharing on the Android device.',
+      assistPermissionLabel: 'Assist permission',
+      assistAllowControl: 'Allow control',
+      assistViewOnly: 'View only',
+      assistCancel: 'Cancel request',
+      assistRequestAgain: 'Request assist again',
+      assistSecurityFoot: 'Each assist session requires fresh approval on the Android device and ends automatically when the screen locks.',
+      assistDeclinedTitle: 'Assist request declined',
+      assistDeclinedBody: 'The owner declined this remote assist request.',
+      assistExpiredTitle: 'Assist request timed out',
+      assistExpiredBody: 'The owner did not respond in time. You can send a new request.',
+      assistScreenLockedTitle: 'The Android device is locked',
+      assistScreenLockedBody: 'Remote assist requires an unlocked screen. Ask the owner to unlock the device first.',
+      assistBusyTitle: 'The Android device is busy',
+      assistBusyBody: 'Another assist session or request is already active on this device.',
+      assistOfferUnavailableTitle: 'Assist invitation unavailable',
+      assistOfferUnavailableBody: 'This assist invitation was cancelled or expired on the Android device.',
+      assistRequestFailedTitle: 'Could not send assist request',
+      assistRequestFailedBody: 'Make sure the Android device is online and try again.',
+      assistPillLive: 'Remote assist',
+      assistPillViewOnly: 'Remote assist · View only',
+      assistPillPaused: 'Control paused by owner',
+      assistPillOwnerTouch: 'Owner is interacting',
+      assistEndBtn: 'End assist',
+      assistEndedOwnerTitle: 'Owner ended remote assist',
+      assistEndedOwnerBody: 'This session authorization has been destroyed and cannot be re-entered automatically.',
+      assistEndedLockTitle: 'Device locked · remote assist ended',
+      assistEndedLockBody: 'For privacy, locking the device immediately ends remote assist and destroys the session grant.',
+      assistEndedSelfTitle: 'Remote assist ended',
+      assistEndedSelfBody: 'This session authorization has been destroyed. Start a new request if you need to help again.',
+      assistEndedEngineTitle: 'Remote engine disconnected',
+      assistEndedEngineBody: 'Remote assist ended because the engine stopped. Check authorization on the Android device and request again.',
+      assistEndedAuthTitle: 'Assist authorization expired',
+      assistEndedAuthBody: 'Every remote assist session requires fresh approval on the Android device.',
+      assistInputViewOnly: 'View-only mode is active. Remote input is disabled.',
+      assistInputPaused: 'The owner paused remote control. Viewing only.',
+      assistInputOwnerPriority: 'The owner is touching the device. Local input takes priority.',
+      assistInputProtected: 'This area is protected on the device and cannot be controlled remotely.',
     }
   };
 
@@ -275,7 +377,7 @@
   try { deskIntroOff = localStorage.getItem(DESK_INTRO_KEY) === 'off'; } catch (_) {}
   function maybeShowDeskIntro() {
     const panel = $('desk-intro');
-    if (deskIntroOff || deskIntroShown || !panel) return;
+    if (assistMode || deskIntroOff || deskIntroShown || !panel) return;
     if (stopped || workspace.hidden === true || screenLocked || drawer.hidden === false || tasksSheet.hidden === false) return;
     deskIntroShown = true;
     panel.hidden = false;
@@ -354,11 +456,280 @@
     } catch (_) {}
   }
   tellHost({ type: 'hello' });
-  const pairPanel = $('pair-panel'), lockPanel = $('lock-panel'), workspace = $('workspace'), badge = $('connection'),
+  const pairPanel = $('pair-panel'), lockPanel = $('lock-panel'), assistPanel = $('assist-panel'), workspace = $('workspace'), badge = $('connection'),
         streamBadge = $('stream-mode'), screen = $('screen'),
         canvas = $('video-canvas'), ctx = canvas.getContext('2d'),
         leakBanner = $('leak-banner'), fpsLabel = $('fps-label'),
         statusDot = $('status-dot');
+
+  // ---- remote assist state: independent per-session authorization, physical screen mirroring, no auto-reentry.
+  let assistMode = false, assistOfferId = '', assistGrant = '', assistPermission = 'control';
+  let assistPaused = false, assistEphemeral = false;
+  let assistRequestId = '', assistEpoch = 0, assistPollTimer = 0;
+  let assistOwnerTouching = false, assistOwnerTouchTimer = 0, assistLastBlockedNoteAt = 0;
+  let assistPanelState = 'waiting'; // waiting | offer_waiting | declined | expired | screen_locked | busy | offer_unavailable | failed
+  let assistRequestedPerm = 'control';
+
+  function clearAssistPoll() {
+    clearTimeout(assistPollTimer);
+    assistPollTimer = 0;
+  }
+
+  function clearOwnerTouchTimer() {
+    clearTimeout(assistOwnerTouchTimer);
+    assistOwnerTouchTimer = 0;
+    assistOwnerTouching = false;
+  }
+
+  function assistInputBlocked() {
+    return assistMode && (assistPermission === 'view_only' || assistPaused);
+  }
+
+  function notifyAssistBlocked() {
+    const now = performance.now();
+    if (now - assistLastBlockedNoteAt < 1800) return;
+    assistLastBlockedNoteAt = now;
+    showNote(assistPaused ? words.assistInputPaused : words.assistInputViewOnly);
+  }
+
+  function updateAssistBanner() {
+    const pill = $('assist-pill');
+    const text = $('assist-pill-text');
+    if (!pill || !text) return;
+    if (!assistMode || workspace.hidden || linkKind === 'ended') {
+      pill.hidden = true;
+      return;
+    }
+    pill.classList.remove('warn', 'info');
+    if (assistOwnerTouching) {
+      pill.classList.add('info');
+      text.textContent = words.assistPillOwnerTouch;
+      pill.hidden = false;
+    } else if (assistPaused) {
+      pill.classList.add('warn');
+      text.textContent = words.assistPillPaused;
+      pill.hidden = false;
+    } else if (assistPermission === 'view_only') {
+      pill.classList.add('info');
+      text.textContent = words.assistPillViewOnly;
+      pill.hidden = false;
+    } else {
+      // Keep the mirrored phone screen clean during normal active control.
+      pill.hidden = true;
+    }
+  }
+
+  function applyAssistModeUI() {
+    const endBtn = $('assist-end-btn');
+    if (endBtn) endBtn.hidden = !assistMode;
+    const displayRow = $('open-display');
+    if (displayRow) displayRow.hidden = assistMode;
+    const wallpaperRow = $('open-wallpaper');
+    if (wallpaperRow) wallpaperRow.hidden = assistMode;
+    const quickRow = $('quick-setting');
+    if (quickRow && assistMode) quickRow.hidden = true;
+    const forgetBtn = $('forget');
+    if (forgetBtn) forgetBtn.hidden = assistEphemeral;
+    const tasksBtn = $('tasks-btn');
+    if (tasksBtn) {
+      const tip = assistMode ? words.recents : words.tasks;
+      tasksBtn.dataset.label = tip;
+      tasksBtn.setAttribute('aria-label', tip);
+    }
+    if (typeof updateLockButton === 'function') updateLockButton();
+    updateAssistBanner();
+  }
+
+  function renderAssistPanel() {
+    if (!assistPanel || assistPanel.hidden) return;
+    const nameEl = $('assist-name');
+    if (nameEl) nameEl.textContent = phoneName ? withModel(phoneName, phoneModel) : words.thisPhoneTitle;
+    const artEl = $('assist-art');
+    if (artEl) artEl.className = `device-art lg art-${lockArt || 'cobalt'}`;
+    const waiting = assistPanelState === 'waiting' || assistPanelState === 'offer_waiting';
+    $('assist-spin').hidden = !waiting;
+    $('assist-icon').hidden = waiting;
+    const canRetry = !waiting && !assistOfferId && !assistEphemeral;
+    $('assist-retry').hidden = !canRetry;
+    $('assist-perm-wrap').hidden = !canRetry;
+    seg($('assist-perm-seg'), assistRequestedPerm);
+    $('assist-cancel').hidden = !waiting;
+    $('assist-phones').hidden = !inApp;
+    const titles = {
+      waiting: words.assistWaitingTitle,
+      offer_waiting: words.assistOfferWaitingTitle,
+      declined: words.assistDeclinedTitle,
+      expired: words.assistExpiredTitle,
+      screen_locked: words.assistScreenLockedTitle,
+      busy: words.assistBusyTitle,
+      offer_unavailable: words.assistOfferUnavailableTitle,
+      failed: words.assistRequestFailedTitle,
+    };
+    const details = {
+      waiting: words.assistWaitingBody,
+      offer_waiting: words.assistOfferWaitingBody,
+      declined: words.assistDeclinedBody,
+      expired: words.assistExpiredBody,
+      screen_locked: words.assistScreenLockedBody,
+      busy: words.assistBusyBody,
+      offer_unavailable: words.assistOfferUnavailableBody,
+      failed: words.assistRequestFailedBody,
+    };
+    $('assist-title').textContent = titles[assistPanelState] || words.assistWaitingTitle;
+    $('assist-detail').textContent = details[assistPanelState] || words.assistWaitingBody;
+  }
+
+  async function cancelAssistRequest(returnHome = true) {
+    assistEpoch++;
+    clearAssistPoll();
+    const reqId = assistRequestId;
+    assistRequestId = '';
+    if (reqId && token) {
+      fetch('/api/assist/cancel', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: reqId }),
+        cache: 'no-store'
+      }).catch(() => {});
+    }
+    if (returnHome && inApp) tellHost({ type: 'phones' });
+  }
+
+  async function beginAssist() {
+    applyAssistModeUI();
+    if (assistGrant) {
+      start();
+      return;
+    }
+    const epoch = ++assistEpoch;
+    clearAssistPoll();
+    assistRequestId = '';
+    assistPaused = false;
+    clearOwnerTouchTimer();
+    closeTasks();
+    closeTransport();
+    stopped = true;
+    hasRenderedFrame = false;
+    canvas.hidden = true;
+    workspace.hidden = true;
+    pairPanel.hidden = true;
+    lockPanel.hidden = true;
+    assistPanel.hidden = false;
+    assistPanelState = assistOfferId ? 'offer_waiting' : 'waiting';
+    renderAssistPanel();
+    tellHost({ type: 'pair' });
+    const dev = await describeDevice();
+    if (epoch !== assistEpoch) return;
+    const deviceName = String(dev?.name || words.controllerDevice).slice(0, 64);
+    try {
+      const endpoint = assistOfferId ? '/api/assist/offer/accept' : '/api/assist/request';
+      const payload = assistOfferId
+        ? { offerId: assistOfferId, deviceName }
+        : { deviceName, permission: assistRequestedPerm };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        cache: 'no-store'
+      });
+      if (epoch !== assistEpoch) return;
+      if (res.status === 401) { saveToken(''); showPair(); return; }
+      let body = {};
+      try { body = await res.json(); } catch (_) {}
+      if (body.phoneName) {
+        phoneName = String(body.phoneName);
+        phoneModel = String(body.phoneModel || '');
+        phoneNamed = true;
+      }
+      if (!res.ok) {
+        const err = body.error || '';
+        assistPanelState = ['screen_locked', 'busy', 'offer_unavailable'].includes(err) ? err : 'failed';
+        renderAssistPanel();
+        return;
+      }
+      assistRequestId = String(body.requestId || '');
+      if (!assistRequestId) {
+        assistPanelState = 'failed';
+        renderAssistPanel();
+        return;
+      }
+      renderAssistPanel();
+      pollAssistStatus(epoch, assistRequestId);
+    } catch (_) {
+      if (epoch !== assistEpoch) return;
+      assistPanelState = 'failed';
+      renderAssistPanel();
+    }
+  }
+
+  async function pollAssistStatus(epoch, reqId) {
+    if (epoch !== assistEpoch || assistRequestId !== reqId) return;
+    try {
+      const res = await fetch('/api/assist/status', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: reqId }),
+        cache: 'no-store'
+      });
+      if (epoch !== assistEpoch || assistRequestId !== reqId) return;
+      if (res.status === 401) { saveToken(''); showPair(); return; }
+      let body = {};
+      try { body = await res.json(); } catch (_) {}
+      if (body.phoneName) {
+        phoneName = String(body.phoneName);
+        phoneModel = String(body.phoneModel || '');
+        phoneNamed = true;
+      }
+      if (body.state === 'approved' && body.grant) {
+        assistRequestId = '';
+        assistOfferId = '';
+        assistGrant = String(body.grant);
+        assistPermission = body.permission === 'view_only' ? 'view_only' : 'control';
+        assistPaused = false;
+        assistPanel.hidden = true;
+        start();
+        return;
+      }
+      if (body.state === 'declined' || body.state === 'expired') {
+        assistRequestId = '';
+        assistPanelState = body.state;
+        renderAssistPanel();
+        return;
+      }
+    } catch (_) {}
+    if (epoch === assistEpoch && assistRequestId === reqId) {
+      assistPollTimer = setTimeout(() => pollAssistStatus(epoch, reqId), 1000);
+    }
+  }
+
+  function endedAssist(reason = 'owner') {
+    assistEpoch++;
+    clearAssistPoll();
+    assistRequestId = '';
+    assistGrant = '';
+    assistPaused = false;
+    clearOwnerTouchTimer();
+    cancelActivePointers();
+    if (assistPanel) assistPanel.hidden = true;
+    workspace.hidden = false;
+    const normalized = ['owner', 'screen_locked', 'controller', 'engine_lost', 'expired', 'not_authorized'].includes(reason)
+      ? reason : 'owner';
+    endedByPhone('assist_' + normalized);
+    updateAssistBanner();
+  }
+
+  onSeg($('assist-perm-seg'), v => {
+    assistRequestedPerm = v === 'view_only' ? 'view_only' : 'control';
+    seg($('assist-perm-seg'), assistRequestedPerm);
+  });
+  $('assist-cancel')?.addEventListener('click', () => cancelAssistRequest(true));
+  $('assist-retry')?.addEventListener('click', () => beginAssist());
+  $('assist-phones')?.addEventListener('click', () => cancelAssistRequest(true));
+  $('assist-end-btn')?.addEventListener('click', () => {
+    if (!assistMode) return;
+    if (live()) out.send(JSON.stringify({ type: 'assist_end' }), ws);
+    endedAssist('controller');
+  });
   const edgeTop = $('session-edge-top'), edgeBottom = $('session-edge-bottom');
   const edgeSampler = document.createElement('canvas');
   edgeSampler.width = EDGE_SAMPLES;
@@ -435,6 +806,8 @@
     updateSoundNotice();
     if (typeof showDeviceState === 'function') showDeviceState();
     if (typeof showLink === 'function') showLink();
+    if (typeof renderAssistPanel === 'function') renderAssistPanel();
+    if (typeof applyAssistModeUI === 'function') applyAssistModeUI();
     if (typeof renderCustomWallpapers === 'function') renderCustomWallpapers();
     if (homeModuleReady) { renderLocalApps(); paintHomeHead(); }
     renderQuick();
@@ -498,10 +871,17 @@
   let pendingJpeg = null, decodingJpeg = false, homeVideoGeneration = 0;
   let engineRecovering = false;
   let engineReason = '';
-  const engineNeedsAction = () => ['access', 'startup_failed', 'engine_timeout', 'display_unavailable'].includes(engineReason);
+  const displayDenied = () => engineRecovering && engineReason === 'display_permission_denied';
+  const engineNeedsAction = () => ['access', 'startup_failed', 'engine_timeout', 'display_unavailable',
+    'display_permission_denied', 'wifi_required', 'wireless_off', 'wireless_pairing'].includes(engineReason);
   const engineTitle = () => engineReason === 'access' ? words.linkEngineAccess
     : engineNeedsAction() ? words.linkEngineFailed : words.linkEngine;
   const engineHelp = () => engineReason === 'access' ? words.linkEngineAccessHelp
+    : engineReason === 'wifi_required' ? words.engineWifi
+    : engineReason === 'wireless_off' ? words.engineWirelessOff
+    : engineReason === 'wireless_pairing' ? words.engineWirelessPair
+    : engineReason === 'wireless_retry' ? words.engineWirelessRetry
+    : engineReason === 'display_permission_denied' ? words.linkEngineDisplayPermission
     : engineReason === 'display_unavailable' ? words.linkEngineDisplayFailed
     : engineNeedsAction() ? words.linkEngineStartFailed
     : [words.linkEngineHelp, words.linkAttempt(linkAttempts)].filter(Boolean).join(' ');
@@ -722,7 +1102,12 @@
     if (softwareDecode) cfg.hardwareAcceleration = 'prefer-software';
     if (!retry) setDisplaySize(displayWidth || width, displayHeight || height);
     if (!retry && h264Config?.streamId === streamId) {
-      if (h264Config.codec === codec && h264Config.width === width && h264Config.height === height) {
+      // A provisional config may know the encoded size before the virtual display size.
+      // Decoders capture both, so a corrected input coordinate space needs a fresh source.
+      const sameDisplay = (h264Config.displayWidth || h264Config.width) === (displayWidth || width) &&
+        (h264Config.displayHeight || h264Config.height) === (displayHeight || height);
+      if (!sameDisplay) pendingChunks = [];
+      if (sameDisplay && h264Config.codec === codec && h264Config.width === width && h264Config.height === height) {
         h264Config.provisional = provisional;
         return;
       }
@@ -1001,6 +1386,8 @@
     closeTransport();
     workspace.hidden = true;
     lockPanel.hidden = true;
+    if (assistPanel) assistPanel.hidden = true;
+    clearAssistPoll();
     pairPanel.hidden = false;
     state(words.disconnected);
     focusAfterEntrance(pairPanel, 'pair-code');
@@ -1026,6 +1413,8 @@
     closeTransport();
     workspace.hidden = true;
     pairPanel.hidden = true;
+    if (assistPanel) assistPanel.hidden = true;
+    clearAssistPoll();
     lockPanel.hidden = false;
     renderLockDevice();
     const pw = $('lock-password');
@@ -1452,13 +1841,15 @@
 
   function sendWsOrRest(wsPayload, restPath, restBody) {
     if (engineRecovering) return;
+    if (assistInputBlocked()) { notifyAssistBlocked(); return; }
     const message = JSON.stringify(wsPayload);
     const channel = inputChannel();
     if (out.send(message, channel) || (channel && channel !== ws && live() && out.send(message, ws))) return;
-    action(restPath, restBody);
+    if (!assistMode) action(restPath, restBody);
   }
 
   async function action(path, data) {
+    const session = sessionId;
     $('error').textContent = '';
     try {
       const res = await (await api('/api/' + path, 'POST', data)).json();
@@ -1467,7 +1858,10 @@
         leakBanner.hidden = !res.leakedToDefaultDisplay;
       }
     } catch (e) {
-      if (e.code === 'engine_unavailable') {
+      if (stopped || session !== sessionId) return;
+      if (e.code === 'display_permission_denied') {
+        showEngineRecovery(e.code);
+      } else if (e.code === 'engine_unavailable') {
         if (!live()) showEngineRecovery();
         else if (!engineRecovering) $('error').textContent = words.engineUnavailable;
       } else if (e.code === 'in_use' && !live() && !canResumeDirect()) {
@@ -1493,7 +1887,21 @@
   const inputActions = new Set(['touch', 'tap', 'swipe', 'scroll', 'key', 'keyev', 'text']);
 
   function showInputFailure(op, error) {
-    if (error === 'virtual display is not interactive' || error === 'virtual display unavailable') {
+    if (error === 'view_only') {
+      showNote(words.assistInputViewOnly);
+    } else if (error === 'assist_paused') {
+      showNote(words.assistInputPaused);
+    } else if (error === 'owner_priority') {
+      showNote(words.assistInputOwnerPriority);
+    } else if (error === 'blocked_overlay' || error === 'blocked_consent') {
+      showNote(words.assistInputProtected);
+    } else if (error === 'screen_locked') {
+      endedAssist('screen_locked');
+    } else if (error === 'assist_inactive') {
+      endedAssist('owner');
+    } else if (error === 'virtual display unavailable') {
+      showNote(words.inputScreenGone);
+    } else if (error === 'virtual display is not interactive') {
       showNote(words.inputScreenUnavailable);
     } else if (error === 'app_not_allowed') {
       showNote(words.inputAppUnavailable);
@@ -2028,9 +2436,14 @@
     return true;
   }
 
-  function showEngineRecovery(reason) {
-    if (reason !== undefined) engineReason = reason;
+  function showEngineRecovery(reason = '') {
+    engineReason = reason;
     engineRecovering = true;
+    clearHomeLaunch();
+    if (displayDenied()) {
+      stopFallbackPoll();
+      closeVideoSocket();
+    }
     frameRecoverySince = 0;
     lastFps = 0;
     rttMs = null;
@@ -2057,7 +2470,7 @@
         }
         return;
       }
-      if (msg.type === 'audio_state') { handleAudioState(msg); return; }
+      if (msg.type === 'audio_state') { if (!assistMode) handleAudioState(msg); return; }
       if (msg.type === 'wallpaper_result') {
         applyWallpaperState(msg);
         return;
@@ -2080,13 +2493,44 @@
           phone.custom = !!msg.custom;
         }
         setDisplaySize(msg.width, msg.height);
-        if (msg.type === 'status') scheduleFit();
-        if (typeof msg.home === 'boolean') {
-          const top = typeof msg.topComponent === 'string' ? msg.topComponent : '';
-          const topIsApp = !!top && !top.endsWith('/.VirtualHomeActivity') && !top.endsWith('/com.ybblab.ddremote.VirtualHomeActivity');
-          setPhoneHome(msg.home && !topIsApp);
+        if (assistMode) {
+          if (msg.permission) assistPermission = msg.permission === 'view_only' ? 'view_only' : 'control';
+          if (typeof msg.paused === 'boolean') assistPaused = msg.paused;
+          updateAssistBanner();
+        } else {
+          if (msg.type === 'status') scheduleFit();
+          if (typeof msg.home === 'boolean') {
+            const top = typeof msg.topComponent === 'string' ? msg.topComponent : '';
+            const topIsApp = !!top && !top.endsWith('/.VirtualHomeActivity') && !top.endsWith('/com.ybblab.ddremote.VirtualHomeActivity');
+            setPhoneHome(msg.home && !topIsApp);
+          }
         }
-        if (msg.type === 'display_result') { $('error').textContent = msg.ok ? '' : words.sizeFailed; if (!msg.ok) setTimeout(() => { $('error').textContent = ''; }, 4000); }
+        if (msg.type === 'display_result') {
+          $('error').textContent = msg.ok ? '' : (msg.error === 'display_permission_denied' ? words.linkEngineDisplayPermission : words.sizeFailed);
+          if (!msg.ok) setTimeout(() => { $('error').textContent = ''; }, 4000);
+        }
+      }
+      if (msg.type === 'assist_state' && assistMode) {
+        if (msg.permission) assistPermission = msg.permission === 'view_only' ? 'view_only' : 'control';
+        if (typeof msg.paused === 'boolean') assistPaused = msg.paused;
+        if (assistInputBlocked()) cancelActivePointers();
+        updateAssistBanner();
+        return;
+      }
+      if (msg.type === 'assist_owner_touch' && assistMode) {
+        cancelActivePointers();
+        assistOwnerTouching = true;
+        updateAssistBanner();
+        clearTimeout(assistOwnerTouchTimer);
+        assistOwnerTouchTimer = setTimeout(() => {
+          assistOwnerTouching = false;
+          updateAssistBanner();
+        }, 1800);
+        return;
+      }
+      if (msg.type === 'assist_ended' && assistMode) {
+        endedAssist(msg.reason || 'owner');
+        return;
       }
       if (msg.type === 'video_config') {
         initH264Decoder(msg);
@@ -2101,12 +2545,13 @@
         showPair();
         return;
       }
-      if (msg.type === 'apps_changed') { loadLocalApps(); return; }
-      if (msg.type === 'home') { setPhoneHome(msg.visible === true); return; }
+      if (msg.type === 'apps_changed') { if (!assistMode) loadLocalApps(); return; }
+      if (msg.type === 'home') { if (!assistMode) setPhoneHome(msg.visible === true); return; }
       if (msg.type === 'launch_result') {
         if (msg.leakedToDefaultDisplay === true) leakBanner.hidden = false;
         if (!homeLaunch || (msg.requestId !== undefined && msg.requestId !== homeLaunch.id)) return;
         if (msg.ok === true) {
+          if (!phoneHome) { clearHomeLaunch(); return; }
           syncLocalHome(false);
           out.send(JSON.stringify({ type: 'status' }));
           const launchId = homeLaunch.id;
@@ -2116,6 +2561,8 @@
         } else {
           clearHomeLaunch();
           showNote(localizeServerError(msg.error));
+          // A chooser may have obscured home without ever producing a video frame.
+          if (!phoneHome) out.send(JSON.stringify({ type: 'status' }));
         }
         return;
       }
@@ -2155,7 +2602,13 @@
 
   function localizeServerError(code) {
     if (code === 'engine_unavailable') return words.engineUnavailable;
+    if (code === 'display_permission_denied') return words.linkEngineDisplayPermission;
+    if (code === 'launch_activity_unavailable') return words.launchActivityUnavailable;
+    if (code === 'launch_target_unconfirmed') return words.launchUnconfirmed;
     if (code === 'launch_display_unavailable') return words.launchDisplayUnavailable;
+    if (code === 'app_not_allowed') return words.launchNotAllowed;
+    if (code === 'virtual display unavailable') return words.inputScreenGone;
+    if (code === 'virtual display is not interactive') return words.inputScreenUnavailable;
     if (code === 'unsupported_size' || code === 'resize_failed') return words.sizeFailed;
     if (code === 'too_many_requests') return words.tooManyRequests;
     return words.operationFailed;
@@ -2323,13 +2776,17 @@
     const icon = $('link-icon');
     if (icon) icon.hidden = !(failed || ended || engineIssue);
     $('link-actions').hidden = !showActions;
+    const assistEnded = ended && endedReason.startsWith('assist_');
+    $('link-retry').hidden = (engineIssue && displayDenied()) || (assistEnded && assistEphemeral);
     const cancelPhones = $('link-cancel-phones');
     if (cancelPhones) cancelPhones.hidden = !inApp || showActions;
     $('link-retry').textContent = !ended ? words.retry
+      : assistEnded ? words.assistRequestAgain
       : endedReason === 'in_use' ? words.continueUse : endedReason === 'taken_over' ? words.useHere : words.reconnect;
     if (ended) {
       $('link-title').textContent = endedTitle();
-      $('link-detail').textContent = endedReason === 'in_use' ? words.inUseWhy(endedBy)
+      $('link-detail').textContent = assistEnded ? assistEndedDetail()
+        : endedReason === 'in_use' ? words.inUseWhy(endedBy)
         : endedReason === 'taken_over' ? words.takenOverWhy : words.linkEndedWhy;
       return;
     }
@@ -2366,7 +2823,7 @@
   }
 
   function connectVideoSocket() {
-    if (!live() || !sessionId) return;
+    if (!live() || !sessionId || displayDenied()) return;
     closeVideoSocket();
     const socket = openSocket('/ws/video');
     mediaWs = socket;
@@ -2413,7 +2870,7 @@
     ws = socket;
     connectingSince = performance.now();
     connectTimer = setTimeout(() => { if (!wsAuthed) controlSocketLost(socket); }, CONNECT_TIMEOUT_MS);
-    if (!canResumeDirect()) pollTimer = setTimeout(scheduleFallbackPoll, 350);
+    if (!assistMode && !canResumeDirect()) pollTimer = setTimeout(scheduleFallbackPoll, 350);
 
     socket.onopen = () => {
       if (ws !== socket) return;
@@ -2421,8 +2878,15 @@
         preferH264 = true;
         temporaryJpeg = false;
       }
-      socket.send(JSON.stringify({ type: 'auth', token, unlock: unlockGrant, resumeSession, video: preferH264 ? 'h264' : 'jpeg',
-        takeover: takeover || undefined }));
+      if (assistMode) {
+        socket.send(JSON.stringify({
+          type: 'auth', mode: 'assist', token, assistGrant, resumeSession,
+          video: preferH264 ? 'h264' : 'jpeg'
+        }));
+      } else {
+        socket.send(JSON.stringify({ type: 'auth', token, unlock: unlockGrant, resumeSession, video: preferH264 ? 'h264' : 'jpeg',
+          takeover: takeover || undefined }));
+      }
     };
 
     socket.onmessage = event => {
@@ -2447,6 +2911,7 @@
           }
           if (msg.mediaRebind) closeVideoSocket();
         } else if (resumeSession) {
+          clearLocalHome();
           rtcFailCount = 0;
           closeRtc();
           closeVideoSocket();
@@ -2467,7 +2932,7 @@
         engineRecovering = false;
         if (msg.engineRecovering === true) {
           showEngineRecovery(msg.engineReason || '');
-        } else if (!resumed || linkKind === 'lost' || linkKind === 'failed') {
+        } else if (!resumed || linkKind === 'lost' || linkKind === 'failed' || linkKind === 'engine') {
           videoExpectedSince = lastControlAt;
           setLink('opening');
           if (preferH264) frameRecoverySince = lastControlAt;
@@ -2476,10 +2941,17 @@
         sentQuality = '';
         updateQuality();
         if (!mediaWs) connectVideoSocket();
-        sentLocalHome = localHomeShown && !localHomeLeaving;
-        socket.send(JSON.stringify({ type: 'local_home', on: sentLocalHome }));
-        requestSound();
-        loadLocalApps();
+        if (assistMode) {
+          if (msg.permission) assistPermission = msg.permission === 'view_only' ? 'view_only' : 'control';
+          if (typeof msg.paused === 'boolean') assistPaused = msg.paused;
+          if (msg.temporary === true) assistEphemeral = true;
+          applyAssistModeUI();
+        } else {
+          sentLocalHome = localHomeShown && !localHomeLeaving;
+          socket.send(JSON.stringify({ type: 'local_home', on: sentLocalHome }));
+          requestSound();
+          loadLocalApps();
+        }
         if (resumed && rtc?.restartAfterReconnect) restartRtcIce(rtc);
         beginRtc();
         probeLinks();
@@ -2506,15 +2978,17 @@
     // One controller uses the phone at a time: another is using it (4005), or another took it over (4006).
     if (code === 4005) { endedByPhone('in_use', nameInReason(reason)); return; }
     if (code === 4006) { endedByPhone('taken_over', nameInReason(reason)); return; }
+    if (code === 4007) { endedAssist('not_authorized'); return; }
+    if (code === 4008) { endedAssist(reason || 'owner'); return; }
     const direct = canResumeDirect();
     if (rtc?.restarting) rtc.restartAfterReconnect = true;
     if (sessionId) closeSignaling(true);
     else closeTransport();
     if (!direct) {
-      streamBadge.textContent = 'HTTP';
+      streamBadge.textContent = assistMode ? 'WS' : 'HTTP';
       if (wsOpenedOnce) state(words.disconnected);
       setLink(hasRenderedFrame || wsOpenedOnce ? 'lost' : 'connecting');
-      scheduleFallbackPoll();
+      if (!assistMode) scheduleFallbackPoll();
     }
     if (stopped || !token) return;
     wsConsecutiveFails++;
@@ -2549,7 +3023,7 @@
 
   let lastPreviewRequestAt = -Infinity;
   async function recoverPicture(now, checkBlack) {
-    if (previewRequest || now - lastPreviewRequestAt < (checkBlack ? 5000 : 1800)) return;
+    if (assistMode || previewRequest || now - lastPreviewRequestAt < (checkBlack ? 5000 : 1800)) return;
     const request = previewRequest = new AbortController();
     lastPreviewRequestAt = now;
     const generation = homeVideoGeneration, socket = ws, previousPaint = lastPaintAt, revision = displayRevision;
@@ -2570,8 +3044,9 @@
       if (checkBlack) fallbackToJpeg();
       setLink(null);
       state(words.connected, true);
-    } catch (_) {
-      // Keep the last picture and let the streaming recovery continue.
+    } catch (e) {
+      if (e.code === 'display_permission_denied' && !request.signal.aborted && ws === socket &&
+          live() && !engineRecovering && generation === homeVideoGeneration) showEngineRecovery(e.code);
     } finally {
       clearTimeout(deadline);
       bitmap?.close();
@@ -2580,7 +3055,7 @@
   }
 
   async function scheduleFallbackPoll() {
-    if (stopped || fallbackRequest || canResumeDirect() || live()) return;
+    if (assistMode || stopped || displayDenied() || fallbackRequest || canResumeDirect() || live()) return;
     const request = fallbackRequest = new AbortController();
     const deadline = setTimeout(() => request.abort(), 4000);
     try {
@@ -2592,7 +3067,8 @@
       }
     } catch (e) {
       if (fallbackRequest === request && !stopped && token && !live() && !canResumeDirect()) {
-        if (e.code === 'engine_unavailable') showEngineRecovery();
+        if (e.code === 'display_permission_denied') showEngineRecovery(e.code);
+        else if (e.code === 'engine_unavailable') showEngineRecovery();
         else if (e.status === 503) { engineRecovering = false; if (linkKind !== 'picture') setLink('opening'); }
         else if (linkKind === 'engine' || linkKind === 'opening' || linkKind === 'picture') {
           engineRecovering = false;
@@ -2604,7 +3080,7 @@
       clearTimeout(deadline);
       if (fallbackRequest === request) {
         fallbackRequest = null;
-        if (!stopped && !live() && !canResumeDirect()) pollTimer = setTimeout(scheduleFallbackPoll, 500);
+        if (!stopped && !displayDenied() && !live() && !canResumeDirect()) pollTimer = setTimeout(scheduleFallbackPoll, 500);
       }
     }
   }
@@ -2622,8 +3098,20 @@
   }
   const nameInReason = reason => String(reason || '').split('|').slice(1).join('|');
   function endedTitle() {
+    if (endedReason === 'assist_screen_locked') return words.assistEndedLockTitle;
+    if (endedReason === 'assist_controller') return words.assistEndedSelfTitle;
+    if (endedReason === 'assist_engine_lost') return words.assistEndedEngineTitle;
+    if (endedReason === 'assist_expired' || endedReason === 'assist_not_authorized') return words.assistEndedAuthTitle;
+    if (endedReason.startsWith('assist_')) return words.assistEndedOwnerTitle;
     return endedReason === 'in_use' ? words.inUseTitle(endedBy)
       : endedReason === 'taken_over' ? words.takenOverTitle(endedBy) : words.linkEnded;
+  }
+  function assistEndedDetail() {
+    if (endedReason === 'assist_screen_locked') return words.assistEndedLockBody;
+    if (endedReason === 'assist_controller') return words.assistEndedSelfBody;
+    if (endedReason === 'assist_engine_lost') return words.assistEndedEngineBody;
+    if (endedReason === 'assist_expired' || endedReason === 'assist_not_authorized') return words.assistEndedAuthBody;
+    return words.assistEndedOwnerBody;
   }
 
   function start() {
@@ -2633,8 +3121,10 @@
     reportedBarHeight = 0;
     pairPanel.hidden = true;
     lockPanel.hidden = true;
+    if (assistPanel) assistPanel.hidden = true;
     workspace.hidden = false;
     leakBanner.hidden = true;
+    applyAssistModeUI();
     state(words.connecting);
     linkKind = null;
     setLink('connecting');
@@ -2713,7 +3203,13 @@
 
   const live = () => ws && ws.readyState === WebSocket.OPEN && wsAuthed;
   window.addEventListener('pagehide', event => {
-    if (!event.persisted) out.send(JSON.stringify({ type: 'session_end' }), live() ? ws : rtcControl());
+    if (!event.persisted) {
+      if (assistMode) {
+        cancelAssistRequest(false);
+        out.send(JSON.stringify({ type: 'assist_end' }), live() ? ws : rtcControl());
+      }
+      out.send(JSON.stringify({ type: 'session_end' }), live() ? ws : rtcControl());
+    }
   });
   const sendKeyCode = code => sendWsOrRest({ type: 'key', key: code }, 'key', { key: code });
 
@@ -2734,7 +3230,7 @@
   }
 
   function sendTouch(action, idx, time) {
-    if (screenLocked) return;
+    if (screenLocked || assistInputBlocked()) return;
     if (action === 0 || !isChannelOpen(gestureChannel)) gestureChannel = inputChannel();
     if (!gestureChannel) return;
     const pts = [...fingers.values()].map(f => ({ id: f.slot, x: f.x, y: f.y }));
@@ -2779,6 +3275,7 @@
 
   screen.addEventListener('pointerdown', e => {
     if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('#link')) return;
+    if (assistInputBlocked()) { e.preventDefault(); notifyAssistBlocked(); return; }
     e.preventDefault();
     if (fingers.size === 0) {
       positionIme(e);
@@ -2918,6 +3415,7 @@
 
   screen.addEventListener('wheel', e => {
     e.preventDefault();
+    if (assistInputBlocked()) { notifyAssistBlocked(); return; }
     const p = point(e);
     if (!p) return;
     if (e.ctrlKey && inputChannel()) { pinchStep(e, p); return; }
@@ -3049,7 +3547,7 @@
   }
 
   function sendKeyEv(code, down, meta, repeat, channel = inputChannel()) {
-    if (screenLocked) return;
+    if (screenLocked || assistInputBlocked()) return;
     out.send(JSON.stringify({ type: 'keyev', key: code, down, meta, repeat: repeat || 0 }), isChannelOpen(channel) ? channel : inputChannel());
   }
 
@@ -3348,7 +3846,7 @@
     sendDisplay(size.w, size.h, size.dpi);
   }
   function scheduleFit() {
-    if (!fitScreen) return;
+    if (assistMode || !fitScreen) return;
     clearTimeout(fitTimer);
     fitTimer = setTimeout(applyFit, 350);
   }
@@ -3712,9 +4210,11 @@
     card.className = 'task-card';
     const heading = document.createElement('div');
     heading.className = 'task-heading';
+    const profileSuffix = profileLabelFor(task);
+    const displayName = profileSuffix ? `${task.name} · ${profileSuffix}` : task.name;
     const name = document.createElement('span');
     name.className = 't-title';
-    name.textContent = task.name;
+    name.textContent = displayName;
     const preview = document.createElement('div');
     preview.className = 'task-preview';
     let icon = null;
@@ -3724,12 +4224,12 @@
     if (icon) heading.append(taskImage(icon, 'task-icon'));
     if (picture) preview.append(taskImage(picture, 'task-image'));
     else if (icon) preview.append(taskImage(icon, 'task-icon'));
-    else preview.textContent = task.name;
+    else preview.textContent = displayName;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn-text task-close-app';
     button.textContent = words.taskClose;
-    button.setAttribute('aria-label', words.taskCloseLabel(task.name));
+    button.setAttribute('aria-label', words.taskCloseLabel(displayName));
     async function closeTask() {
       if (button.disabled || clearingTasks) return;
       const request = taskRequest;
@@ -3737,7 +4237,9 @@
       closingTasks++;
       updateClearTasks();
       try {
-        await api('/api/tasks/close', 'POST', { id: task.id, component: task.component });
+        const body = { id: task.id, component: task.component };
+        if (Number.isInteger(task.user) && task.user > 0) body.user = task.user;
+        await api('/api/tasks/close', 'POST', body);
         if (request === taskRequest) {
           card.remove();
           tasksList.hidden = !tasksList.childElementCount;
@@ -3759,17 +4261,22 @@
     button.addEventListener('click', closeTask);
     async function openTask() {
       if (clearingTasks || button.disabled) return;
+      const session = sessionId;
       closeTasks();
       try {
-        const res = await api('/api/tasks/open', 'POST', { id: task.id, component: task.component });
+        const body = { id: task.id, component: task.component };
+        if (Number.isInteger(task.user) && task.user > 0) body.user = task.user;
+        const res = await api('/api/tasks/open', 'POST', body);
         if (!res.ok) throw new Error(String(res.status));
-      } catch (_) {
-        showNote(words.taskOpenFailed);
+      } catch (e) {
+        if (stopped || session !== sessionId) return;
+        if (e.code === 'display_permission_denied') showEngineRecovery(e.code);
+        else showNote(words.taskOpenFailed);
       }
     }
     preview.tabIndex = 0;
     preview.setAttribute('role', 'button');
-    preview.setAttribute('aria-label', words.taskOpenLabel(task.name));
+    preview.setAttribute('aria-label', words.taskOpenLabel(displayName));
     preview.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openTask(); }
     });
@@ -3835,6 +4342,10 @@
   }, { passive: false });
 
   tasksButton.addEventListener('click', () => {
+    if (assistMode) {
+      sendKeyCode(187);
+      return;
+    }
     toggleSettings(false);
     tasksSheet.hidden = false;
     updateStatusBar();
@@ -3957,6 +4468,17 @@
 
   window.addEventListener('message', e => {
     if (!acceptParentMessage(e)) return;
+    if (e.data.type === 'session_mode') {
+      assistMode = e.data.mode === 'assist';
+      assistOfferId = String(e.data.offerId || '');
+      assistGrant = String(e.data.assistGrant || '');
+      assistPermission = e.data.permission === 'view_only' ? 'view_only' : 'control';
+      assistRequestedPerm = assistPermission;
+      assistEphemeral = e.data.ephemeral === true;
+      assistPaused = false;
+      applyAssistModeUI();
+      return;
+    }
     if (e.data.type === 'multi_window') {
       inMultiWindow = e.data.active === true;
       if (inMultiWindow) clearTimeout(fitTimer);
@@ -3999,6 +4521,7 @@
     if (!phoneNamed && e.data.currentName) phoneName = String(e.data.currentLabel || e.data.currentName).replace(/^dd-remote-/i, '');
     lockArt = devices.find(p => p.ip === currentIp)?.art || lockArt;
     if (!lockPanel.hidden) renderLockDevice();
+    if (assistPanel && !assistPanel.hidden) renderAssistPanel();
     renderDevices();
     showLink();
     showStats();
@@ -4007,6 +4530,10 @@
   $('all-phones').addEventListener('click', () => tellHost({ type: 'phones' }));
   $('link-retry').addEventListener('click', () => {
     if (linkKind === 'ended') {
+      if (endedReason.startsWith('assist_')) {
+        if (!assistEphemeral) beginAssist();
+        return;
+      }
       takeover = endedReason !== 'phone';
       start();
       return;
@@ -4022,16 +4549,22 @@
     allPhonesRow.addEventListener('click', () => { toggleSettings(false); tellHost({ type: 'phones' }); });
   }
 
-  // ---- lock: hides the picture and stops all input until unlocked. A device with an access password asks for it
-  // again (the phone drops this controller's grant, so the lock holds even against the page itself); otherwise the
-  // desktop app asks for this computer's owner (Touch ID or the login password).
-  const navLock = $('nav-lock'), screenLock = $('screen-lock');
+  // ---- bottom bar home shortcut (returns to controller home / device list) & session lock in settings.
+  const navHome = $('nav-home'), settingsLock = $('settings-lock'), screenLock = $('screen-lock');
   let screenLocked = false;
   // The apps whose window can ask for the device's owner (Touch ID, Windows Hello, the screen lock). Without
   // one, and with no access password, a lock could not be trusted, so there is none.
   const OWNER_CHECK = ['macos', 'windows', 'android', 'ios', 'ipados'];
   const ownerCheck = () => inApp && (!hostDevice || OWNER_CHECK.includes(hostDevice.platform));
-  function updateLockButton() { if (navLock) navLock.hidden = !(phoneHasPassword || ownerCheck()); }
+  function updateLockButton() {
+    if (navHome) navHome.hidden = !inApp || assistMode;
+    if (settingsLock) settingsLock.hidden = assistMode || !(phoneHasPassword || ownerCheck());
+  }
+  navHome?.addEventListener('click', () => {
+    toggleSettings(false);
+    closeTasks();
+    tellHost({ type: 'phones' });
+  });
   function lockScreen() {
     if (phoneHasPassword) { showLock(); return; }
     if (!ownerCheck() || !screenLock) return;
@@ -4049,7 +4582,7 @@
     updateStatusBar();
     $('screen-unlock')?.focus({ preventScroll: true });
   }
-  navLock?.addEventListener('click', lockScreen);
+  settingsLock?.addEventListener('click', lockScreen);
   $('screen-unlock')?.addEventListener('click', () => {
     if (!screenLocked) return;
     $('screen-lock-error').textContent = '';
@@ -4189,15 +4722,28 @@
     }
   }
 
-  async function fetchIcon({ app, pkg, img, gen }) {
-    const cached = appIcons.get(pkg);
+  function profileLabelFor(entry) {
+    if (!entry) return '';
+    const kind = String(entry.profile || '');
+    if (!kind || kind === 'main') return '';
+    if (kind === 'clone') return words.profileClone;
+    if (kind === 'work') return words.profileWork;
+    if (kind === 'private') return words.profilePrivate;
+    return String(entry.profileLabel || '');
+  }
+
+  async function fetchIcon({ app, pkg, user, cacheKey, img, gen }) {
+    const cached = appIcons.get(cacheKey);
     if (cached && cached.v === app.v) { img.src = cached.url; return; }
     try {
-      const response = await api('/api/icon/' + encodeURIComponent(pkg));
+      const iconPath = user > 0
+        ? '/api/icon/' + encodeURIComponent(pkg) + '/' + encodeURIComponent(String(user))
+        : '/api/icon/' + encodeURIComponent(pkg);
+      const response = await api(iconPath);
       const url = URL.createObjectURL(await response.blob());
-      const prev = appIcons.get(pkg);
+      const prev = appIcons.get(cacheKey);
       if (prev) URL.revokeObjectURL(prev.url);
-      appIcons.set(pkg, { v: app.v, url });
+      appIcons.set(cacheKey, { v: app.v, url });
       if (gen === iconQueueGen) img.src = url;
     } catch (_) {
       if (gen === iconQueueGen) img.classList.add('missing');
@@ -4206,18 +4752,27 @@
 
   function iconFor(app, img) {
     const pkg = String(app.pkg || app.component.split('/')[0]);
-    const cached = appIcons.get(pkg);
+    const user = Number.isInteger(app.user) && app.user > 0 ? app.user : 0;
+    const cacheKey = user > 0 ? `${pkg}@${user}` : pkg;
+    const cached = appIcons.get(cacheKey);
     if (cached && cached.v === app.v) { img.src = cached.url; return; }
-    iconQueue.push({ app, pkg, img, gen: iconQueueGen });
+    iconQueue.push({ app, pkg, user, cacheKey, img, gen: iconQueueGen });
     pumpIconQueue();
   }
 
   function appButton(app, className) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = className; b.setAttribute('role', 'listitem');
-    b.innerHTML = '<img alt=""><span></span>';
-    b.querySelector('span').textContent = app.name;
-    b.title = app.name;
+    const profileText = profileLabelFor(app);
+    if (className === 'local-row' && profileText) {
+      b.innerHTML = '<img alt=""><span class="local-row-text"><span class="local-row-name"></span><span class="local-row-sub"></span></span>';
+      b.querySelector('.local-row-name').textContent = app.name;
+      b.querySelector('.local-row-sub').textContent = profileText;
+    } else {
+      b.innerHTML = '<img alt=""><span></span>';
+      b.querySelector('span').textContent = app.name;
+    }
+    b.title = profileText ? `${app.name} · ${profileText}` : app.name;
     iconFor(app, b.querySelector('img'));
     b.addEventListener('click', () => launchFromHome(app, b));
     return b;
@@ -4245,7 +4800,11 @@
     if (!homeGrid) return;
     resetIconQueue();
     const query = (homeQuery?.value || '').trim().toLowerCase();
-    const shown = query ? localApps.filter(a => a.name.toLowerCase().includes(query) || a.component.toLowerCase().includes(query)) : localApps;
+    const shown = query ? localApps.filter(a =>
+      a.name.toLowerCase().includes(query) ||
+      a.component.toLowerCase().includes(query) ||
+      profileLabelFor(a).toLowerCase().includes(query)
+    ) : localApps;
     const empty = $('local-home-empty');
     empty.hidden = shown.length > 0;
     empty.textContent = localApps.length ? words.homeNoMatch : words.homeEmpty;
@@ -4321,14 +4880,17 @@
   function launchFromHome(app, button) {
     if (homeLaunch) return;
     const id = ++homeLaunchId;
-    if (!out.send(JSON.stringify({ type: 'launch', component: app.component, requestId: id }))) {
+    const payload = { type: 'launch', component: app.component, requestId: id };
+    if (Number.isInteger(app.user) && app.user > 0) payload.user = app.user;
+    if (!out.send(JSON.stringify(payload))) {
       showNote(words.operationFailed);
       return;
     }
     button?.classList.add('launching');
     const timer = setTimeout(() => {
+      const unanswered = !homeLaunch?.poll;
       clearHomeLaunch();
-      if (phoneHome && !stopped) showNote(words.operationFailed);
+      if (!stopped && (unanswered || phoneHome)) showNote(words.operationFailed);
       out.send(JSON.stringify({ type: 'status' }));
     }, 10000);
     homeLaunch = { id, button, timer };
@@ -4386,7 +4948,8 @@
 
   function setPhoneHome(visible) {
     phoneHome = visible;
-    if (!visible) clearHomeLaunch();
+    // Hiding the desktop and receiving video do not confirm the launch.
+    if (!visible && homeLaunch?.poll) clearHomeLaunch();
     if (!visible && localHomeShown) {
       if (localHomeLeaving) return;
       // The phone skipped frames while the desktop was visible. Resume with a new key frame.
@@ -4758,7 +5321,7 @@
 
 
 
-  const begin = () => { if (token) openPhone(); else showPair(); };
+  const begin = () => { if (token) { if (assistMode) beginAssist(); else openPhone(); } else showPair(); };
   if (!framed) begin();
   else {
     // Wait for the app's page to hand over this phone's token; without one, ask for a pairing code.
@@ -4772,7 +5335,7 @@
         go();
       } else if (received && !token && !pairPanel.hidden) {
         token = received;
-        openPhone();
+        if (assistMode) beginAssist(); else openPhone();
       }
     });
     setTimeout(go, 1500);

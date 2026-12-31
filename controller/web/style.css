@@ -291,7 +291,7 @@ button{cursor:pointer}
 #settings .sgroup{margin-top:var(--settings-gap)}
 #settings .sgroup:first-child{margin-top:0}
 
-.task-switcher{background:rgba(245,246,248,.92);background:color-mix(in srgb,var(--canvas) 84%,transparent);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);padding-bottom:0}
+.task-switcher{background:rgba(242,242,247,.92);background:color-mix(in srgb,var(--canvas) 84%,transparent);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);padding-bottom:0}
 .task-track{--task-width:min(76vw,460px,calc(var(--task-aspect,.45) * min(460px,var(--viewport-height) - 196px)));
   flex:1 1 auto;min-height:0;display:flex;align-items:flex-end;gap:16px;overflow:auto hidden;
   padding:12px max(12px,calc((100% - var(--task-width))/2)) 20px;
@@ -337,7 +337,7 @@ button{cursor:pointer}
 /* ---- lock: the picture is hidden behind a frosted sheet and nothing reaches the device until unlocked ---- */
 .screen-lock{position:absolute;inset:0;z-index:9;display:grid;place-items:center;
   padding:calc(20px + var(--safe-top)) calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  background:rgba(245,246,248,.82);background:color-mix(in srgb,var(--canvas) 62%,transparent);backdrop-filter:blur(34px) saturate(1.1);-webkit-backdrop-filter:blur(34px) saturate(1.1);
+  background:rgba(242,242,247,.82);background:color-mix(in srgb,var(--canvas) 62%,transparent);backdrop-filter:blur(34px) saturate(1.1);-webkit-backdrop-filter:blur(34px) saturate(1.1);
   animation:fade-in .18s ease-out}
 .screen-lock-card{display:flex;flex-direction:column;align-items:center;text-align:center;width:min(300px,100%)}
 .screen-lock-icon{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin-bottom:14px;
@@ -559,6 +559,8 @@ button{cursor:pointer}
 .local-row:active{background:rgba(255,255,255,.2)}
 .screen .local-row img{position:static;inset:auto;display:block;flex:none;width:34px;height:34px;object-fit:contain}
 .local-row span{min-width:0;font-size:14px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(10,20,36,.3)}
+.local-row-text{display:flex;flex-direction:column;min-width:0;gap:1px}
+.local-row-sub{font-size:11.5px;line-height:15px;opacity:.76}
 .local-row.launching img{animation:launch-pulse .9s ease-in-out infinite}
 .local-home-index{position:absolute;right:4px;top:50%;transform:translateY(-30%);z-index:2;display:flex;flex-direction:column;align-items:center}
 .local-home-index button{width:18px;height:15px;padding:0;border:0;background:transparent;color:rgba(255,255,255,.86);
@@ -578,7 +580,7 @@ button{cursor:pointer}
 /* ---- what the screen says without a picture ---- */
 .link{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:28px;text-align:center;
   background:var(--canvas);color:var(--ink);z-index:2}
-.link.over{background:rgba(245,246,248,.86);background:color-mix(in srgb,var(--canvas) 76%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.link.over{background:rgba(242,242,247,.86);background:color-mix(in srgb,var(--canvas) 76%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .link .spinner,.link-icon{margin-bottom:8px}
 .link-icon{width:42px;height:42px;border-radius:12px}
 .link-icon svg{width:19px;height:19px}
@@ -588,3 +590,35 @@ button{cursor:pointer}
 .link-cancel{position:absolute;bottom:18px}
 
 @keyframes pop-up{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ---- remote assist waiting card, subtle screen status pill & end action ---- */
+.assist-card{padding-top:28px}
+.assist-badge{background:var(--focus);color:#fff}
+.assist-status-row{display:flex;align-items:center;justify-content:center;min-height:36px;margin:14px 0 8px}
+.assist-state-icon{width:38px;height:38px;border-radius:11px}
+.assist-state-icon svg{width:18px;height:18px}
+.assist-title{margin:0;font-size:15.5px;line-height:22px;font-weight:var(--w-semi);color:var(--ink)}
+.assist-detail{margin:6px 0 16px;max-width:296px}
+.assist-perm-wrap{width:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:14px;text-align:left}
+.assist-actions{width:100%;display:flex;flex-direction:column;gap:8px}
+.assist-actions .auth-btn{margin-top:0}
+
+.assist-pill{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;
+  display:inline-flex;align-items:center;gap:7px;max-width:calc(100% - 24px);padding:6px 12px;border-radius:999px;
+  background:rgba(22,24,29,.84);color:#fff;border:.5px solid rgba(255,255,255,.16);
+  box-shadow:0 6px 20px rgba(0,0,0,.22);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  font:var(--w-medium) 12px/16px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assist-pill-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#EF4444;box-shadow:0 0 0 3px rgba(239,68,68,.24)}
+.assist-pill.warn .assist-pill-dot{background:#F59E0B;box-shadow:0 0 0 3px rgba(245,158,11,.24)}
+.assist-pill.info .assist-pill-dot{background:#60A5FA;box-shadow:0 0 0 3px rgba(96,165,250,.24)}
+
+.nav-side.right{gap:6px}
+.assist-end-btn{height:34px;padding:0 12px;border-radius:999px;border:.5px solid rgba(220,38,38,.22);
+  background:var(--err-soft);color:var(--err);font:var(--w-medium) 12px/16px var(--sans);white-space:nowrap;
+  transition:background .12s,transform .1s}
+.assist-end-btn:hover{background:rgba(220,38,38,.16)}
+.assist-end-btn:active{transform:scale(.96)}
+:root.touch .assist-end-btn{height:32px;padding:0 10px;background:rgba(239,68,68,.22);color:#FCA5A5;border-color:rgba(239,68,68,.35)}
+@media(max-width:520px){
+  .assist-end-btn{flex:0 0 auto;height:36px;padding:0 10px;margin:0 2px}
+}

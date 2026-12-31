@@ -82,7 +82,7 @@ final class AudioStreamer implements AutoCloseable {
 
     private final Context context;
     private final Handler handler;
-    private final Supplier<Set<String>> audioPackages;
+    private final Supplier<Set<DisplayContentInspector.AppUser>> audioTargets;
     private final PacketListener listener;
     private final Runnable refreshScope = this::refreshScope;
     private volatile int streamSeq;
@@ -91,7 +91,7 @@ final class AudioStreamer implements AutoCloseable {
     private boolean enabled;
     private boolean opusFailed;
     private String desiredCodec = "opus";
-    private Map<String, Integer> attemptedScope = Map.of();
+    private Map<DisplayContentInspector.AppUser, Integer> attemptedScope = Map.of();
     private volatile State currentState = new State(false, 0, "opus", SAMPLE_RATE, CHANNELS, "none", "");
 
     private Object audioPolicy;
@@ -101,10 +101,10 @@ final class AudioStreamer implements AutoCloseable {
     private Thread captureThread;
     private Thread drainThread;
 
-    AudioStreamer(Context context, Handler handler, Supplier<Set<String>> audioPackages, PacketListener listener) {
+    AudioStreamer(Context context, Handler handler, Supplier<Set<DisplayContentInspector.AppUser>> audioTargets, PacketListener listener) {
         this.context = context;
         this.handler = handler;
-        this.audioPackages = audioPackages;
+        this.audioTargets = audioTargets;
         this.listener = listener;
     }
 
@@ -128,7 +128,7 @@ final class AudioStreamer implements AutoCloseable {
     private synchronized void refreshScope() {
         if (!enabled) return;
         handler.removeCallbacks(refreshScope);
-        Map<String, Integer> scope = resolveUids(audioPackages.get());
+        Map<DisplayContentInspector.AppUser, Integer> scope = resolveUids(audioTargets.get());
         if (!scope.equals(attemptedScope) || (active && invalidatedStream == streamSeq)
                 || (scope.isEmpty() && !currentState.error.isEmpty())) {
             // A failed open owns no resources. Keep the error visible until capture
@@ -144,22 +144,29 @@ final class AudioStreamer implements AutoCloseable {
         handler.postDelayed(refreshScope, SCOPE_REFRESH_MS);
     }
 
-    private Map<String, Integer> resolveUids(Set<String> packages) {
-        Map<String, Integer> uids = new HashMap<>();
+    private Map<DisplayContentInspector.AppUser, Integer> resolveUids(Set<DisplayContentInspector.AppUser> targets) {
+        Map<DisplayContentInspector.AppUser, Integer> uids = new HashMap<>();
         PackageManager pm = context.getPackageManager();
-        for (String pkg : packages) {
+        int engineUser = 0;
+        try {
+            engineUser = DisplayContentInspector.engineUserId();
+        } catch (ReflectiveOperationException ignored) {
+        }
+        for (DisplayContentInspector.AppUser target : targets) {
             try {
-                int uid = pm.getPackageUid(pkg, 0);
+                int uid = ProfileLaunch.resolvePackageUid(context, target.packageName, target.userId, engineUser);
                 if (uid < android.os.Process.FIRST_APPLICATION_UID) continue;
                 String[] owners = pm.getPackagesForUid(uid);
-                if (owners != null && owners.length == 1 && pkg.equals(owners[0])) uids.put(pkg, uid);
-            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                if (owners != null && owners.length == 1 && target.packageName.equals(owners[0])) {
+                    uids.put(target, uid);
+                }
+            } catch (RuntimeException ignored) {
             }
         }
         return uids;
     }
 
-    private void startLocked(String requestedCodec, Map<String, Integer> scope) {
+    private void startLocked(String requestedCodec, Map<DisplayContentInspector.AppUser, Integer> scope) {
         int id = ++streamSeq;
         CaptureBackend backend;
         try {
@@ -211,7 +218,7 @@ final class AudioStreamer implements AutoCloseable {
         captureThread.start();
     }
 
-    private void captureLoop(int id, Set<String> packages, AudioRecord rec, MediaCodec encoder, boolean useOpus) {
+    private void captureLoop(int id, Set<DisplayContentInspector.AppUser> targets, AudioRecord rec, MediaCodec encoder, boolean useOpus) {
         byte[] pcm = new byte[PCM_FRAME_BYTES];
         ImaAdpcm.State adpcmState = new ImaAdpcm.State();
         int silentStreak = 0;
@@ -276,12 +283,12 @@ final class AudioStreamer implements AutoCloseable {
                 }
             } else {
                 byte[] encoded = ImaAdpcm.encodeStereo48kTo24k(pcm, pcm.length, adpcmState);
-                if (encoded.length > 0) sendPacket(id, packages, ptsUs, FLAG_ADPCM, encoded);
+                if (encoded.length > 0) sendPacket(id, targets, ptsUs, FLAG_ADPCM, encoded);
             }
         }
     }
 
-    private void drainOpusLoop(int id, Set<String> packages, MediaCodec encoder) {
+    private void drainOpusLoop(int id, Set<DisplayContentInspector.AppUser> targets, MediaCodec encoder) {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         while (active && id == streamSeq) {
             try {
@@ -295,7 +302,7 @@ final class AudioStreamer implements AutoCloseable {
                             buf.limit(info.offset + info.size);
                             byte[] packet = new byte[info.size];
                             buf.get(packet);
-                            sendPacket(id, packages, info.presentationTimeUs, 0, packet);
+                            sendPacket(id, targets, info.presentationTimeUs, 0, packet);
                         }
                     }
                 } finally {
@@ -323,10 +330,10 @@ final class AudioStreamer implements AutoCloseable {
         });
     }
 
-    private void sendPacket(int id, Set<String> packages, long ptsUs, int flags, byte[] data) {
+    private void sendPacket(int id, Set<DisplayContentInspector.AppUser> targets, long ptsUs, int flags, byte[] data) {
         // A task can leave the virtual display before the scheduled mix update.
         if (!active || id != streamSeq || invalidatedStream == id) return;
-        boolean inScope = audioPackages.get().containsAll(packages);
+        boolean inScope = audioTargets.get().containsAll(targets);
         if (!active || id != streamSeq) return;
         if (!inScope) {
             invalidatedStream = id;

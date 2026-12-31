@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ybblab -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="assist_title">Remote assist</string>
+    <string name="assist_home_desc">Invite someone to view or help operate this phone</string>
+    <string name="assist_request_btn">Request assist</string>
+    <string name="assist_manage_btn">Manage assist</string>
+    <string name="assist_request_title">Remote assist request</string>
+    <string name="assist_confirm_title">Start screen sharing</string>
+    <string name="assist_request_subtitle_control">Wants to view and control your phone</string>
+    <string name="assist_request_subtitle_view">Wants to view your screen</string>
+    <string name="assist_confirm_subtitle">Ready to assist you</string>
+    <string name="assist_consent_notice">They will see your live screen content. You can pause or end assist at any time, and locking the screen ends it immediately.</string>
+    <string name="assist_perm_control">Allow control</string>
+    <string name="assist_perm_view_only">View only</string>
+    <string name="assist_decline">Decline</string>
+    <string name="assist_allow">Allow assist</string>
+    <string name="assist_confirm_start">Start sharing</string>
+    <string name="assist_review">Review</string>
+    <string name="assist_request_timeout">Expires in %1$d s</string>
+    <string name="assist_request_notif_text">%1$s wants to view and help operate your phone</string>
+    <string name="assist_confirm_notif_text">%1$s is ready to help. Confirm to start sharing your screen.</string>
+    <string name="assist_notif_title_active">Remote assist active</string>
+    <string name="assist_notif_title_paused">Remote assist paused</string>
+    <string name="assist_notif_body_active">%1$s is viewing your phone screen. Tap End assist to stop immediately.</string>
+    <string name="assist_notif_body_paused">Remote control from %1$s is paused.</string>
+    <string name="assist_pause_control">Pause control</string>
+    <string name="assist_resume_control">Resume control</string>
+    <string name="assist_end">End assist</string>
+    <string name="assist_island_waiting">Waiting</string>
+    <string name="assist_island_active_short">Assist %1$s</string>
+    <string name="assist_island_active_title">Remote assist · %1$s</string>
+    <string name="assist_island_paused_short">Paused</string>
+    <string name="assist_island_paused_title">Paused · %1$s</string>
+    <string name="assist_island_reconnecting">Reconnecting</string>
+    <string name="assist_island_ended">Assist ended</string>
+    <string name="assist_island_controller">Controller</string>
+    <string name="assist_island_this_device">This device</string>
+    <string name="assist_enable_island_btn">Enable floating status pill</string>
+    <string name="assist_island_perm_title">Enable overlay for pill &amp; popups</string>
+    <string name="assist_island_perm_desc">Allow overlay display so a compact status capsule stays visible during assist. The notification stop control always remains active.</string>
+    <string name="assist_permission_group">Assist permission</string>
+    <string name="assist_tab_paired">Paired devices</string>
+    <string name="assist_tab_invite">One-time invite</string>
+    <string name="assist_offer_waiting_title">Waiting for %1$s</string>
+    <string name="assist_offer_waiting_desc">Once accepted on the controller, you will confirm on this phone before sharing starts.</string>
+    <string name="assist_no_paired_title">No paired controllers yet</string>
+    <string name="assist_no_paired_desc">Send a one-time assist invitation to get help without pairing or signing in.</string>
+    <string name="assist_use_invite_btn">Create one-time invite</string>
+    <string name="assist_paired_foot">Choose a paired controller. Even for paired devices, each assist session requires your explicit confirmation.</string>
+    <string name="assist_invite_title">One-time assist invitation</string>
+    <string name="assist_invite_desc">Share a QR code or temporary invitation link. The helper does not need your Tailscale account, and access expires as soon as assist ends.</string>
+    <string name="assist_invite_create">Create assist invite</string>
+    <string name="assist_invite_copy">Copy invite link</string>
+    <string name="assist_invite_ready_hint">Ask your helper to open DD-Remote › Accept assist invite and scan or paste this invitation.</string>
+    <string name="assist_invite_temp_note">Temporary one-time access only. No long-term pairing is saved after assist ends.</string>
+    <string name="assist_invite_enable_tailcat">Turn on Tailcat (no sign-in) to send one-time assist invitations across networks.</string>
+    <string name="assist_needs_service_title">Turn on Remote first</string>
+    <string name="assist_needs_service_desc">Remote assist uses the local DD-Remote service and screen engine while keeping full owner approval for every session.</string>
+    <string name="assist_status_control">Helper can view and operate your screen · local touch takes priority</string>
+    <string name="assist_status_view_only">Helper can only view your screen · remote touch is disabled</string>
+</resources>

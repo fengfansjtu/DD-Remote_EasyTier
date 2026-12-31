@@ -86,14 +86,12 @@ internal fun AboutScreen(
 
     SubScreen("", onBack = onBack) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (icon != null) Image(icon, null, Modifier.size(72.dp).clip(AppShapes.Card))
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (icon != null) Image(icon, null, Modifier.size(60.dp).clip(AppShapes.Card))
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge, color = Ink.primary,
-                    modifier = Modifier.padding(top = 14.dp))
+                    modifier = Modifier.padding(top = 12.dp))
                 Text(stringResource(R.string.ui_about_version, versionName(app)), style = MaterialTheme.typography.bodySmall,
-                    color = Ink.secondary, modifier = Modifier.padding(top = 4.dp))
-                Text(stringResource(R.string.ui_about_tagline), style = MaterialTheme.typography.bodySmall,
-                    color = Ink.tertiary, modifier = Modifier.padding(top = 6.dp))
+                    color = Ink.secondary, modifier = Modifier.padding(top = 3.dp))
             }
 
             GroupTitle(stringResource(R.string.ui_group_this_phone))
@@ -116,10 +114,10 @@ internal fun AboutScreen(
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
             UpdateRows(updates)
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             Card {
                 SettingRow(RemoteIcons.Globe, stringResource(R.string.ui_about_website), value = WEBSITE_HOST, onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WEBSITE_URL))) }
@@ -137,12 +135,11 @@ internal fun AboutScreen(
             }
 
             // Quiet collapsible Advanced section: hidden until opened by tapping.
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Card {
                 Column(Modifier.animateContentSize()) {
                     ListRow(
                         title = stringResource(R.string.ui_advanced),
-                        subtitle = if (advancedOpen) null else stringResource(R.string.ui_advanced_collapsed_hint),
                         leading = { IconTile(RemoteIcons.Sliders) },
                         onClick = { advancedOpen = !advancedOpen },
                     ) {
@@ -155,13 +152,12 @@ internal fun AboutScreen(
                     }
                     if (advancedOpen) {
                         InsetDivider(14.dp)
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             InfoPanel {
                                 if (keyCode.isNotEmpty()) {
                                     InfoSpecItem(
                                         label = stringResource(R.string.ui_key_verify_code),
                                         value = keyCode,
-                                        hint = stringResource(R.string.ui_key_verify_hint),
                                         monospace = true,
                                         onCopy = { copy(context, keyCode, R.string.ui_copied) },
                                     )
@@ -170,7 +166,6 @@ internal fun AboutScreen(
                                 InfoSpecItem(
                                     label = stringResource(R.string.ui_fingerprint),
                                     value = fingerprint.ifEmpty { "…" },
-                                    hint = stringResource(R.string.ui_fingerprint_note),
                                     monospace = true,
                                     onCopy = if (fingerprint.isNotEmpty()) ({ copy(context, fingerprint, R.string.ui_copied) }) else null,
                                 )
@@ -236,13 +231,16 @@ fun LicensesScreen(onBack: () -> Unit) {
     }
     SubScreen(stringResource(R.string.ui_licenses), onBack = onBack) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            GroupTitle(
+                stringResource(R.string.ui_licenses),
+                infoText = stringResource(R.string.ui_licenses_note),
+            )
             Card {
                 files.forEachIndexed { i, file ->
                     if (i > 0) InsetDivider(14.dp)
                     ListRow(file.removeSuffix(".txt"), onClick = { open = file }) { Chevron() }
                 }
             }
-            GroupFooter(stringResource(R.string.ui_licenses_note))
         }
     }
 }

@@ -69,6 +69,7 @@ import com.ybblab.ddremote.ui.theme.LiveGlow
 import com.ybblab.ddremote.ui.theme.LiveGlowBlue
 import com.ybblab.ddremote.ui.theme.LiveStart
 import com.ybblab.ddremote.ui.theme.StatusWarning
+import com.ybblab.ddremote.wirelessProblem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -81,9 +82,11 @@ import kotlinx.coroutines.withContext
 @Composable
 fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Unit, onOpenDevices: () -> Unit,
                onOpenDevice: (String) -> Unit, onOpenLog: () -> Unit, onOpenAccess: () -> Unit, onOpenPassword: () -> Unit,
+               onOpenAssist: () -> Unit = {},
                batteryUnrestricted: Boolean = true, onFixBattery: () -> Unit = {}) {
     val context = LocalContext.current
     val snapshot by app.sessions.snapshot.collectAsStateWithLifecycle()
+    val assistState by app.assist.state.collectAsStateWithLifecycle()
     val remoteEnabled by app.sessions.enabled.collectAsStateWithLifecycle()
     val tailnet by app.tailnet.state.collectAsStateWithLifecycle()
     val easytier by app.easytier.state.collectAsStateWithLifecycle()
@@ -91,8 +94,11 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
     val access by app.accessController.state.collectAsStateWithLifecycle()
     val trustVersion by app.trust.version.collectAsStateWithLifecycle()
     val logVersion by app.connectionLog.version.collectAsStateWithLifecycle()
-    val problem by app.sessions.problem.collectAsStateWithLifecycle()
-    val running = remoteEnabled && snapshot.state == RemoteService.State.RUNNING && snapshot.engineReady
+    val lastProblem by app.sessions.problem.collectAsStateWithLifecycle()
+    val notificationsReady by app.sessions.notificationsReady.collectAsStateWithLifecycle()
+    val problem = if (access.method == AccessMethod.WIRELESS && !access.ready && !snapshot.engineReady &&
+        !starting && lastProblem != Sessions.StartProblem.NOTIFICATIONS) access.wirelessProblem(lastProblem) else lastProblem
+    val running = remoteEnabled && notificationsReady && snapshot.state == RemoteService.State.RUNNING && snapshot.engineReady
     val online = rememberOnline()
     val devices = remember(trustVersion, snapshot.viewers.size) { app.trust.listDevices() }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -130,26 +136,64 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
     val locked by app.lock.isSet.collectAsStateWithLifecycle()
 
     androidx.compose.material3.Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge,
-                    color = Ink.primary, modifier = Modifier.weight(1f))
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Ink.primary,
+                    modifier = Modifier.weight(1f),
+                )
                 Surface(
                     onClick = onOpenSettings,
                     shape = CircleShape,
-                    color = Ink.fill,
+                    color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.size(34.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(RemoteIcons.Sliders, stringResource(R.string.ui_settings), tint = Ink.primary, modifier = Modifier.size(16.dp))
+                        Icon(RemoteIcons.Settings, stringResource(R.string.ui_settings), tint = Ink.primary, modifier = Modifier.size(16.dp))
                     }
                 }
             }
 
             when {
-                !locked -> Card {
-                    SettingRow(RemoteIcons.Lock, stringResource(R.string.ui_password_new_title), onClick = onOpenPassword) { Chevron() }
-                    Box(Modifier.padding(bottom = 12.dp)) { GroupFooter(stringResource(R.string.ui_password_required_home)) }
+                !notificationsReady -> Card(contentPadding = PaddingValues(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(6.dp).background(StatusWarning, CircleShape))
+                        Text(stringResource(R.string.ui_state_notifications), style = MaterialTheme.typography.titleLarge, color = Ink.primary)
+                    }
+                    PrimaryActionButton(
+                        text = stringResource(R.string.ui_state_notifications_fix),
+                        modifier = Modifier.padding(top = 14.dp),
+                        onClick = fixNotifications,
+                    )
+                }
+                !locked -> Card(contentPadding = PaddingValues(16.dp)) {
+                    Text(
+                        stringResource(R.string.ui_password_new_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Ink.primary,
+                    )
+                    Text(
+                        stringResource(R.string.ui_password_required_home),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.secondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    PrimaryActionButton(
+                        text = stringResource(R.string.ui_password_new_title),
+                        modifier = Modifier.padding(top = 14.dp),
+                        onClick = onOpenPassword,
+                    )
                 }
                 !remoteEnabled -> OffCard(
                     name = name,
@@ -175,6 +219,7 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
                         problem == Sessions.StartProblem.NOTIFICATIONS -> Pending.NOTIFICATIONS
                         problem == Sessions.StartProblem.WIRELESS_OFF -> Pending.WIRELESS_OFF
                         problem == Sessions.StartProblem.WIFI_REQUIRED -> Pending.WIFI_REQUIRED
+                        problem == Sessions.StartProblem.WIRELESS_RETRY -> Pending.WIRELESS_RETRY
                         problem == Sessions.StartProblem.NEEDS_ACCESS -> Pending.NEEDS_ACCESS
                         problem == null && !starting && !access.ready && !snapshot.engineReady -> Pending.NEEDS_ACCESS
                         problem != null -> Pending.FAILED
@@ -198,53 +243,127 @@ fun HomeScreen(app: RemoteApp, onOpenSettings: () -> Unit, onAddDevice: () -> Un
                 )
             }
 
-            if (locked && remoteEnabled && !batteryUnrestricted) {
-                Card(Modifier.padding(top = 10.dp)) {
+            if (locked && notificationsReady && remoteEnabled && !batteryUnrestricted) {
+                Card(Modifier.padding(top = 12.dp)) {
                     ListRow(
                         title = stringResource(R.string.ui_battery_warning_title),
-                        subtitle = stringResource(R.string.ui_battery_desc),
                         leading = { IconTile(RemoteIcons.Battery) },
                         onClick = onFixBattery,
                     ) {
-                        StatusPill(stringResource(R.string.ui_battery_restricted), StatusWarning)
+                        Text(
+                            stringResource(R.string.ui_fix),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StatusWarning,
+                        )
                         Chevron()
                     }
                 }
             }
 
-            // Two everyday doors, side by side: matched height, compact icon tile, title and optional today's count.
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(RemoteIcons.Add, stringResource(R.string.ui_add_device), null, Modifier.weight(1f).fillMaxHeight(), onAddDevice)
-                QuickTile(RemoteIcons.History, stringResource(R.string.ui_log_title),
-                    if (todayUses > 0) stringResource(R.string.ui_log_today, todayUses) else null, Modifier.weight(1f).fillMaxHeight(), onOpenLog)
+            // Compact iOS summary strip: balanced tabular numerals, aligned with the 16dp grid.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                HeroMetricCard(
+                    value = todayUses.toString(),
+                    label = stringResource(R.string.ui_log_title),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenLog,
+                )
+                HeroMetricCard(
+                    value = devices.size.toString(),
+                    label = stringResource(R.string.ui_home_devices),
+                    modifier = Modifier.weight(1f),
+                    onClick = if (devices.isNotEmpty()) onOpenDevices else onAddDevice,
+                )
+            }
+
+            if (assistState.active != null) {
+                AssistHomeCard(
+                    state = assistState,
+                    onOpenAssist = onOpenAssist,
+                    onEndAssist = { app.assist.endSession(com.ybblab.ddremote.AssistCoordinator.EndReason.OWNER) },
+                )
+            }
+
+            Card(Modifier.padding(top = 12.dp)) {
+                SettingRow(RemoteIcons.Add, stringResource(R.string.ui_add_device), onClick = onAddDevice)
+                SettingDivider()
+                SettingRow(RemoteIcons.ScreenShare, stringResource(R.string.assist_title), onClick = onOpenAssist)
             }
 
             if (devices.isNotEmpty()) {
-                GroupTitle(stringResource(R.string.ui_home_devices), Modifier.padding(top = 24.dp)) {
+                GroupTitle(stringResource(R.string.ui_home_devices), Modifier.padding(top = 18.dp)) {
                     if (devices.size > HOME_DEVICES) ActionText(stringResource(R.string.ui_devices_all, devices.size), onClick = onOpenDevices)
                 }
-                Card {
-                    devices.take(HOME_DEVICES).forEachIndexed { i, device ->
-                        if (i > 0) InsetDivider()
-                        val active = snapshot.viewers.any { it.deviceId == device.id }
-                        ListRow(
-                            title = deviceLabel(device.name, device.model),
-                            subtitle = if (active) stringResource(R.string.ui_in_use_now) else lastSeen(device.lastSeenAtMs),
-                            subtitleColor = if (active) Ink.live else Ink.secondary,
-                            leading = { IconTile(deviceIcon(device.platform)) },
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    devices.take(HOME_DEVICES).forEach { device ->
+                        val active = snapshot.viewers.firstOrNull { it.deviceId == device.id }
+                        PairedDeviceCard(
+                            device = device,
+                            activeRoute = active?.route?.wire,
                             onClick = { onOpenDevice(device.id) },
-                        ) {
-                            Chevron()
-                        }
+                        )
                     }
                 }
             }
-            Spacer(Modifier.padding(bottom = 32.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 private const val HOME_DEVICES = 4
+
+@Composable
+private fun AssistHomeCard(
+    state: com.ybblab.ddremote.AssistCoordinator.UiState,
+    onOpenAssist: () -> Unit,
+    onEndAssist: () -> Unit,
+) {
+    val active = state.active ?: return
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active.startedAtMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val elapsed = com.ybblab.ddremote.AssistCoordinator.formatTimer(
+        (nowMs - active.startedAtMs).coerceAtLeast(0L),
+    )
+    Card(Modifier.padding(top = 12.dp).clickable(onClick = onOpenAssist), contentPadding = PaddingValues(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LiveDot(if (active.paused) StatusWarning else Ink.live, listening = !active.paused)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(if (active.paused) R.string.assist_island_paused_short else R.string.assist_title),
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.secondary,
+                modifier = Modifier.weight(1f),
+            )
+            ActionText(
+                stringResource(R.string.assist_end),
+                color = com.ybblab.ddremote.ui.theme.StatusError,
+                onClick = onEndAssist,
+            )
+        }
+        Text(
+            elapsed,
+            style = MaterialTheme.typography.displayLarge,
+            color = Ink.primary,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            active.controllerName,
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
 
 private class LiveViewer(val name: String, val icon: ImageVector, val app: String?, val appPackage: String?,
                          val onOpen: () -> Unit, val onDisconnect: () -> Unit)
@@ -257,47 +376,45 @@ private fun formatElapsedTimer(ms: Long): String {
     return "%02d:%02d:%02d".format(h, m, s)
 }
 
-/** Remote is explicitly turned off: zero open ports, zero background tunnel, calm neutral state card. */
+/** Remote is explicitly turned off: compact iOS status card with restrained typography and switch. */
 @Composable
 private fun OffCard(name: String, onTurnOn: () -> Unit, onCopyName: () -> Unit) {
-    Card(Modifier.padding(top = 10.dp), contentPadding = PaddingValues(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(stringResource(R.string.ui_remote_off_badge), Ink.secondary, showDot = false)
-                Spacer(Modifier.weight(1f))
-                RemoteSwitch(checked = false, onCheckedChange = { if (it) onTurnOn() })
-            }
+    Card(contentPadding = PaddingValues(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(Ink.tertiary, CircleShape))
+            Spacer(Modifier.width(8.dp))
             Text(
-                stringResource(R.string.ui_remote_off_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = Ink.primary,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-            Text(
-                stringResource(R.string.ui_remote_off_desc),
+                stringResource(R.string.ui_remote_off_badge),
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.secondary,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.weight(1f),
             )
-            Row(
-                Modifier.padding(top = 12.dp).clip(AppShapes.Small).clickable(onClick = onCopyName).padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Ink.tertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.width(5.dp))
-                Icon(RemoteIcons.Lock, stringResource(R.string.ui_password_on_home), tint = Ink.tertiary, modifier = Modifier.size(12.dp))
-            }
+            RemoteSwitch(checked = false, onCheckedChange = { if (it) onTurnOn() })
+        }
+        Text(
+            stringResource(R.string.ui_remote_off_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = Ink.primary,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        Text(
+            name,
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .clip(AppShapes.Small)
+                .clickable(onClick = onCopyName)
+                .padding(vertical = 2.dp),
+        )
     }
 }
 
 /**
- * Remote is on: a light, airy ambient card with emerald-sky luminance, live elapsed session duration,
- * explicit master switch, and active viewer controls.
+ * Remote is on: restrained iOS-proportioned ambient card with unified 24sp tabular runtime timer,
+ * pulsing live dot, master switch, and active viewer controls.
  */
 @Composable
 private fun LiveCard(
@@ -311,28 +428,21 @@ private fun LiveCard(
 ) {
     val offline = !online && viewers.isEmpty()
     val brush = Brush.linearGradient(listOf(LiveStart, LiveEnd))
-    val border = LiveBorder
     val glowPrimary = LiveGlow
     val glowSecondary = LiveGlowBlue
-    val line = MaterialTheme.colorScheme.outlineVariant
-    val pillTint = if (offline) StatusWarning else Ink.live
-    val pillBg = if (offline) StatusWarning.copy(alpha = 0.12f) else Ink.liveSoft
+    val dotTint = if (offline) StatusWarning else Ink.live
 
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
-            .then(
-                Modifier.shadow(
-                    elevation = 2.dp,
-                    shape = AppShapes.Card,
-                    ambientColor = Color(0x14101828),
-                    spotColor = Color(0x12101828),
-                )
+            .shadow(
+                elevation = 0.5.dp,
+                shape = AppShapes.Card,
+                ambientColor = Color(0x0A101828),
+                spotColor = Color(0x08101828),
             )
             .clip(AppShapes.Card)
             .background(brush)
-            .border(0.5.dp, border, AppShapes.Card)
             .drawBehind {
                 drawCircle(
                     Brush.radialGradient(listOf(glowPrimary, Color.Transparent), center = Offset(size.width * 0.92f, 0f), radius = size.width * 0.72f),
@@ -346,65 +456,49 @@ private fun LiveCard(
                 )
             }
     ) {
-        Column {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(
-                        text = stringResource(if (offline) R.string.ui_live_offline else R.string.ui_live_badge),
-                        color = pillTint,
-                        background = pillBg,
-                        pulsing = !offline,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.ui_running_for, formatElapsedTimer(elapsedMs)),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                        color = Ink.secondary,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    RemoteSwitch(checked = true, onCheckedChange = { if (!it) onTurnOff() })
-                }
-
+        Column(Modifier.padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LiveDot(dotTint, listening = !offline)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    when {
-                        offline -> stringResource(R.string.ui_live_offline)
-                        viewers.isEmpty() -> stringResource(R.string.ui_live_waiting)
-                        viewers.size == 1 -> stringResource(R.string.ui_live_one, viewers[0].name)
-                        else -> stringResource(R.string.ui_live_many, viewers.size)
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Ink.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-                if (offline) Text(
-                    stringResource(R.string.ui_live_offline_desc),
+                    stringResource(if (offline) R.string.ui_live_offline else R.string.ui_live_badge),
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.secondary,
-                    modifier = Modifier.padding(top = 4.dp),
-                ) else Row(
-                    Modifier.padding(top = 6.dp).clip(AppShapes.Small).clickable(onClick = onCopyName).padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.ui_live_android_device, deviceLabel(name, model)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Icon(RemoteIcons.Lock, stringResource(R.string.ui_password_on_home), tint = Ink.secondary, modifier = Modifier.size(13.dp))
-                }
-                viewers.singleOrNull()?.let { viewer ->
-                    LiveViewerRow(viewer, showDevice = false)
-                }
+                    modifier = Modifier.weight(1f),
+                )
+                RemoteSwitch(checked = true, onCheckedChange = { if (!it) onTurnOff() })
             }
-            if (viewers.size > 1) viewers.forEach { viewer ->
-                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.5.dp).background(line))
-                LiveViewerRow(viewer, showDevice = true, modifier = Modifier.padding(horizontal = 16.dp))
+
+            Text(
+                formatElapsedTimer(elapsedMs),
+                style = MaterialTheme.typography.displayLarge,
+                color = Ink.primary,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+
+            Text(
+                when {
+                    offline -> stringResource(R.string.ui_live_offline_desc)
+                    viewers.isEmpty() -> deviceLabel(name, model)
+                    viewers.size == 1 -> stringResource(R.string.ui_live_one, viewers[0].name)
+                    else -> stringResource(R.string.ui_live_many, viewers.size)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .clip(AppShapes.Small)
+                    .clickable(onClick = onCopyName)
+                    .padding(vertical = 2.dp),
+            )
+
+            if (viewers.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                viewers.forEach { viewer ->
+                    LiveViewerRow(viewer, showDevice = viewers.size > 1)
+                }
             }
         }
     }
@@ -441,7 +535,7 @@ private fun DisconnectPill(fill: Color, fg: Color, onClick: () -> Unit) {
     }
 }
 
-private enum class Pending { STARTING, WIRELESS_OFF, WIFI_REQUIRED, NEEDS_ACCESS, FAILED, NOTIFICATIONS }
+private enum class Pending { STARTING, WIRELESS_OFF, WIFI_REQUIRED, WIRELESS_RETRY, NEEDS_ACCESS, FAILED, NOTIFICATIONS }
 
 /**
  * Remote is enabled but not live yet: starting up, waiting for runtime access, or needs retry.
@@ -459,11 +553,11 @@ private fun StatusCard(
     onCopyName: () -> Unit,
 ) {
     val context = LocalContext.current
-    Card(Modifier.padding(top = 10.dp), contentPadding = PaddingValues(16.dp)) {
+    Card(contentPadding = PaddingValues(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
                     if (pending == Pending.STARTING) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Ink.secondary)
-                    else Box(Modifier.size(6.dp).background(StatusWarning, CircleShape))
+                    else Box(Modifier.size(7.dp).background(StatusWarning, CircleShape))
                 }
                 Text(
                     name,
@@ -473,14 +567,13 @@ private fun StatusCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp).weight(1f).clickable(onClick = onCopyName),
                 )
-                Icon(RemoteIcons.Lock, stringResource(R.string.ui_password_on_home), tint = Ink.secondary,
-                    modifier = Modifier.padding(end = 10.dp).size(13.dp))
                 RemoteSwitch(checked = true, onCheckedChange = { if (!it) onTurnOff() })
             }
             val (title, desc) = when (pending) {
                 Pending.STARTING -> R.string.ui_state_starting to null
                 Pending.WIRELESS_OFF -> R.string.ui_state_wireless_off to R.string.ui_state_wireless_off_desc
                 Pending.WIFI_REQUIRED -> R.string.wifi_required_title to R.string.wifi_required_desc
+                Pending.WIRELESS_RETRY -> R.string.ui_wireless_reconnecting to R.string.ui_state_failed_desc
                 Pending.NEEDS_ACCESS -> R.string.ui_state_needs_access to (detail ?: R.string.ui_state_needs_access_desc)
                 Pending.FAILED -> R.string.ui_state_failed to (detail ?: R.string.ui_state_failed_desc)
                 Pending.NOTIFICATIONS -> R.string.ui_state_notifications to R.string.ui_state_notifications_desc
@@ -493,7 +586,7 @@ private fun StatusCard(
                 Pending.WIRELESS_OFF -> R.string.action_open_wireless_debugging to { openDeveloperOptions(context) }
                 Pending.WIFI_REQUIRED -> R.string.ui_group_access to onOpenAccess
                 Pending.NEEDS_ACCESS -> R.string.ui_fix to onOpenAccess
-                Pending.FAILED -> R.string.ui_retry to onRetry
+                Pending.WIRELESS_RETRY, Pending.FAILED -> R.string.ui_retry to onRetry
                 Pending.NOTIFICATIONS -> R.string.ui_state_notifications_fix to onFixNotifications
             }
             if (action != null) PrimaryActionButton(

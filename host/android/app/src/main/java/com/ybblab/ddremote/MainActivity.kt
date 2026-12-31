@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private val controller get() = app.accessController
     private var showBatteryWarning by mutableStateOf(false)
     private var batteryUnrestricted by mutableStateOf(true)
+    private var resumeTick by mutableIntStateOf(0)
     private val batteryExemption = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         // The system does not report success in the activity result. Read the actual setting.
         batteryUnrestricted = isBatteryUnrestricted(this)
@@ -80,6 +82,18 @@ class MainActivity : ComponentActivity() {
                 app.sessions.batteryRequests.collect { requestBatteryExemption() }
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.assist.state.collect { state ->
+                    val protectHost = state.active != null || state.pendingRequest != null
+                    if (protectHost) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+            }
+        }
         setContent {
             RemoteTheme { androidx.compose.foundation.layout.Box(
                 androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background),
@@ -88,6 +102,10 @@ class MainActivity : ComponentActivity() {
                 // 0 is the welcome page, followed by the setup steps.
                 var setupPage by rememberSaveable { mutableIntStateOf(0) }
                 val passwordSet by app.lock.isSet.collectAsStateWithLifecycle()
+                val deviceSecure = androidx.compose.runtime.remember(resumeTick) {
+                    getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
+                }
+                val skipPasswordInSetup = shouldSkipSetupPassword(deviceSecure, passwordSet)
                 var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
                 val push = { route: String -> stack = stack + route }
                 val pop = {
@@ -179,28 +197,43 @@ class MainActivity : ComponentActivity() {
                     top == "log" -> ConnectionLogScreen(app, onBack = pop, onOpenUse = openUse)
                     top?.startsWith("use:") == true -> SessionDetailScreen(app, top.removePrefix("use:"), onBack = pop)
                     top == "help" -> HelpScreen(app, onBack = pop, onOpenAccess = { push("access") }, onOpenNetwork = { push("network") })
+                    top == "assist" -> if (passwordSet) AssistRequestScreen(app, onBack = pop) else PasswordScreen(app, onBack = pop)
                     top == "add" -> if (passwordSet) AddDeviceScreen(app, onBack = pop) else PasswordScreen(app, onBack = pop)
                     !setupDone -> when (setupPage) {
                         0 -> WelcomeScreen(onStart = { setupPage = 1 })
                         1 -> accessPage({ setupPage = 0 }, true)
-                        2 -> ConnectionSetupScreen(app, onBack = { setupPage = 1 }, onNext = { setupPage = 3 })
+                        2 -> ConnectionSetupScreen(
+                            app,
+                            onBack = { setupPage = 1 },
+                            onNext = { setupPage = if (skipPasswordInSetup) 4 else 3 },
+                        )
                         3 -> PasswordScreen(app, setup = true, onBack = { setupPage = 2 }, onNext = { setupPage = 4 })
-                        4 -> NotificationSetupScreen(onBack = { setupPage = 3 }, onNext = { setupPage = 5 })
+                        4 -> NotificationSetupScreen(
+                            onBack = { setupPage = if (skipPasswordInSetup) 2 else 3 },
+                            onNext = { setupPage = 5 },
+                        )
                         else -> ReadyScreen(onBack = { setupPage = 4 }, onOpenApps = { push("apps") },
                             onDone = {
+                                if (!NotificationGate.ready(app)) {
+                                    setupPage = 4
+                                    return@ReadyScreen
+                                }
+                                if (deviceSecure && !passwordSet) {
+                                    setupPage = 3
+                                    return@ReadyScreen
+                                }
+                                finishSetup()
                                 if (passwordSet) {
-                                    finishSetup()
-                                    if (NotificationGate.ready(app)) {
-                                        // Finishing setup is the owner turning remote on, so the pairing that follows works right away.
-                                        app.sessions.setEnabled(true)
-                                        push("add")
-                                    }
-                                } else setupPage = 3
+                                    // Finishing setup is the owner turning remote on, so the pairing that follows works right away.
+                                    app.sessions.setEnabled(true)
+                                    push("add")
+                                }
                             })
                     }
                     else -> HomeScreen(app, onOpenSettings = { push("settings") }, onOpenDevices = { push("devices") },
                         onAddDevice = { push("add") }, onOpenDevice = openDevice, onOpenLog = { push("log") },
                         onOpenAccess = { push("access") }, onOpenPassword = { push("password") },
+                        onOpenAssist = { push("assist") },
                         batteryUnrestricted = batteryUnrestricted, onFixBattery = ::requestBatteryExemption)
                 }
             } }
@@ -209,7 +242,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumeTick++
         controller.refresh()
+        app.sessions.poll()
         batteryUnrestricted = isBatteryUnrestricted(this)
         if (showBatteryWarning && !needsBatteryExemption()) showBatteryWarning = false
     }

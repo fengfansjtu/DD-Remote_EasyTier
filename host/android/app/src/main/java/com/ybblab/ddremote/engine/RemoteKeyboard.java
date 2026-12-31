@@ -9,8 +9,11 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -24,105 +27,128 @@ final class RemoteKeyboard {
     private static final String DEFAULT_DEVICE_INPUT_METHOD = "default_device_input_method";
 
     private final String id;
-    private final ComponentName component;
-    /** The owner's keyboard, kept in the engine's private folder so an engine started after a crash gives it back. */
     private final File saved;
-    private String previous;
+    private final Methods methods;
 
     RemoteKeyboard(String packageName, File saved) {
-        component = new ComponentName(packageName, "com.ybblab.ddremote.RemoteInputMethod");
-        id = component.flattenToShortString();
+        this(new ComponentName(packageName, "com.ybblab.ddremote.RemoteInputMethod").flattenToShortString(),
+                saved, new Methods());
+    }
+
+    RemoteKeyboard(String id, File saved, Methods methods) {
+        this.id = id;
         this.saved = saved;
+        this.methods = methods;
     }
 
-    /** Selects the DD-Remote keyboard; true when it is the phone's input method afterwards. */
+    /** Never take over the keyboard without a durable way back, including after an engine crash. */
     synchronized boolean select() {
-        String current = current();
-        if (isOurs(current)) return true;
-        String owner = ownersOnPhone();
-        if (owner != null && !isOurs(owner)) {
-            previous = owner;
-            save(owner);
-        }
-        run("ime", "enable", id);
-        run("ime", "set", id);
-        boolean selected = isOurs(current());
-        if (!selected) Log.w(TAG, "Android kept " + current + " as the input method");
-        return selected;
+        String current = methods.current();
+        if (current == null) return false;
+        if (id.equals(current)) return true;
+        String owner = methods.phone(current);
+        if (owner == null || id.equals(owner) || !save(owner)) return false;
+        if (!methods.ime("enable", id)) return false;
+        // The owner may have picked another keyboard while the commands were in flight.
+        if (!current.equals(methods.current())) return false;
+        methods.ime("set", id);
+        return selected();
     }
 
-    /** Whether the DD-Remote keyboard is the phone's input method now. */
     boolean selected() {
-        return isOurs(current());
+        return id.equals(methods.current());
     }
 
-    /** Gives the owner's keyboard back when the DD-Remote keyboard is still selected. */
+    /** Called on disconnect and also on engine startup, before accepting a new session. */
     synchronized void restore() {
-        String owner = previous != null ? previous : load();
-        previous = null;
-        forget();
-        if (!isOurs(current())) {
-            // The owner already chose another keyboard; leave theirs and take ours out of the list.
-            if (owner != null) run("ime", "disable", id);
-            return;
+        if (!saved.isFile()) return;
+        long started = System.nanoTime();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (restoreOnce()) return;
+            // Do not multiply a shell command timeout on the synchronous shutdown path.
+            if (attempt == 2 || System.nanoTime() - started >= TimeUnit.SECONDS.toNanos(1)) break;
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
-        if (owner != null) run("ime", "set", owner);
-        // Disabling it also makes Android choose another keyboard when the owner's could not be set.
-        run("ime", "disable", id);
     }
 
-    private void save(String owner) {
+    private boolean restoreOnce() {
+        String owner = load();
+        if (owner == null) return false;
+        String current = methods.current();
+        if (current == null) return false;
+        String phone = methods.phone(current);
+        if (phone == null) return false;
+        if (id.equals(phone) || id.equals(current)) {
+            // A virtual device can still have our IME selected after the owner
+            // chose a different keyboard on the phone. Prefer that live choice.
+            String target = id.equals(phone) ? owner : phone;
+            methods.ime("set", target);
+            // A successful shell exit alone does not mean Android changed the selected IME.
+            current = methods.current();
+            if (current == null || id.equals(current) || !target.equals(methods.phone(current))) return false;
+        }
+        // Another keyboard may have been picked manually. Never replace that choice.
+        // Disabling a still-selected IME would let Android choose an arbitrary fallback.
+        if (!methods.ime("disable", id)) return false;
+        return saved.delete() || !saved.exists();
+    }
+
+    private boolean save(String owner) {
+        byte[] data = owner.getBytes(StandardCharsets.UTF_8);
+        if (data.length > 512) return false;
+        File pending = new File(saved.getParentFile(), saved.getName() + ".tmp");
         try {
-            Files.write(saved.toPath(), owner.getBytes(StandardCharsets.UTF_8));
-        } catch (Exception error) {
-            Log.w(TAG, "Could not remember the owner's keyboard", error);
+            Files.write(pending.toPath(), data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE, StandardOpenOption.SYNC);
+            Files.move(pending.toPath(), saved.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException error) {
+            methods.warn("Could not remember the owner's keyboard", error);
+            return false;
         }
     }
 
     private String load() {
         try {
             if (!saved.isFile() || saved.length() > 512) return null;
-            String value = new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8).trim();
-            ComponentName owner = ComponentName.unflattenFromString(value);
-            return owner == null || component.equals(owner) ? null : owner.flattenToShortString();
-        } catch (Exception error) {
+            String owner = methods.component(new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8).trim());
+            return id.equals(owner) ? null : owner;
+        } catch (IOException error) {
+            methods.warn("Could not read the owner's keyboard", error);
             return null;
         }
     }
 
-    private void forget() {
-        if (saved.exists() && !saved.delete()) Log.w(TAG, "Could not forget the owner's keyboard");
-    }
+    /** Read through the shell because the engine's context does not belong to the shell package. */
+    static class Methods {
+        String component(String value) {
+            ComponentName name = value == null ? null : ComponentName.unflattenFromString(value);
+            return name == null ? null : name.flattenToShortString();
+        }
 
-    private boolean isOurs(String value) {
-        ComponentName selected = value == null ? null : ComponentName.unflattenFromString(value);
-        return component.equals(selected);
-    }
+        String current() {
+            return component(command("settings", "get", "secure", Settings.Secure.DEFAULT_INPUT_METHOD));
+        }
 
-    /** The selected input method. Read through the settings command: the engine's context is not shell's package. */
-    private static String current() {
-        return setting(Settings.Secure.DEFAULT_INPUT_METHOD);
-    }
+        String phone(String current) {
+            // Android 15+ can keep the phone keyboard separate while a virtual device has focus.
+            // A missing setting is normal. A failed read must not be mistaken for one.
+            String value = command("settings", "get", "secure", DEFAULT_DEVICE_INPUT_METHOD);
+            return "null".equals(value) || "".equals(value) ? current : component(value);
+        }
 
-    /**
-     * The owner's keyboard for the phone itself. While a virtual device's display has the focus, Android 15 and later
-     * keep it apart from the current one and switch back to it when the phone's own screen has the focus again.
-     */
-    private static String ownersOnPhone() {
-        String phone = setting(DEFAULT_DEVICE_INPUT_METHOD);
-        return phone != null ? phone : current();
-    }
+        boolean ime(String action, String method) {
+            return command("input_method", "ime", action, method) != null;
+        }
 
-    private static String setting(String name) {
-        String value = command("settings", "get", "secure", name);
-        return value == null || value.isEmpty() || "null".equals(value) ? null : value;
-    }
-
-    private static void run(String... args) {
-        String[] command = new String[args.length + 1];
-        command[0] = "input_method";
-        System.arraycopy(args, 0, command, 1, args.length);
-        command(command);
+        void warn(String message, Exception error) {
+            Log.w(TAG, message, error);
+        }
     }
 
     private static String command(String... args) {

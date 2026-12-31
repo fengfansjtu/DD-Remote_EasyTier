@@ -44,6 +44,12 @@
             android:taskAffinity="${applicationId}.virtualhome"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.DDRemote" />
+        <activity
+            android:name=".AssistConsentActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.DDRemote" />
         <service android:name=".RemoteService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-initiated remote control session with persistent notification" />
         </service>

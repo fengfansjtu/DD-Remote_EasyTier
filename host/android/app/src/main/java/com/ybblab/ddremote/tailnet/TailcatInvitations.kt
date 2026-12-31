@@ -26,33 +26,44 @@ internal class TailcatInvitations(
         val controller: String = "",
         val stage: PrepareStage = PrepareStage.NONE,
         val reason: CancelReason = CancelReason.NONE,
+        val assist: Boolean = false,
     ) {
         override fun toString() = "Tailcat invitation: $phase"
     }
     enum class ResultKind { WAITING, PAIRED, UNAVAILABLE }
-    class Result(val kind: ResultKind, val token: String? = null)
+    class Result(
+        val kind: ResultKind,
+        val token: String? = null,
+        val assistGrant: String? = null,
+        val permission: String? = null,
+        val assist: Boolean = false,
+    )
 
     private class Request(
         val peer: String, val nonce: String, val device: PairingRegistry.DeviceInfo, val via: PairingRegistry.Via,
     ) {
         var token: String? = null
+        var assistGrant: String? = null
+        var permission: String? = null
     }
 
     private val _view = MutableStateFlow(View())
     val view = _view.asStateFlow()
     private var id = ""
     private var pin = ""
+    private var assistMode = false
     private var expires = 0L
     private var request: Request? = null
 
     @Synchronized
-    fun begin(pin: String): String {
+    fun begin(pin: String, assist: Boolean = false): String {
         require(FINGERPRINT.matches(pin))
         this.pin = pin
+        this.assistMode = assist
         id = hex(ByteArray(16).also(random::nextBytes))
         expires = now() + LIFETIME_MS
         request = null
-        _view.value = View(Phase.STARTING)
+        _view.value = View(Phase.STARTING, assist = assist)
         return id
     }
 
@@ -76,7 +87,8 @@ internal class TailcatInvitations(
             return
         }
         val alt = if (altRegion in 1L..999_999_999L) "&alt=$altRegion" else ""
-        _view.value = View(Phase.READY, invitation = "ddremote://tailcat?v=1&addr=$address&pin=$pin&id=$id$alt")
+        val mode = if (assistMode) "&mode=assist" else ""
+        _view.value = View(Phase.READY, invitation = "ddremote://tailcat?v=1&addr=$address&pin=$pin&id=$id$alt$mode", assist = assistMode)
     }
 
     @Synchronized
@@ -86,11 +98,13 @@ internal class TailcatInvitations(
 
     @Synchronized
     fun cancel(phase: Phase = Phase.IDLE, reason: CancelReason = CancelReason.NONE) {
+        val wasAssist = assistMode
         id = ""
         pin = ""
+        assistMode = false
         expires = 0
         request = null
-        _view.value = View(phase, reason = reason)
+        _view.value = View(phase, reason = reason, assist = wasAssist && phase != Phase.IDLE)
     }
 
     @Synchronized
@@ -123,12 +137,46 @@ internal class TailcatInvitations(
             )
         }
         val active = request?.takeIf { it.peer == peer && it.nonce == nonce } ?: return unavailable
-        active.token?.let { return Result(ResultKind.PAIRED, it) }
-        if (phase != Phase.APPROVED) return Result(ResultKind.WAITING)
+        active.token?.let { return Result(ResultKind.PAIRED, it, active.assistGrant, active.permission, assistMode) }
+        if (phase != Phase.APPROVED) return Result(ResultKind.WAITING, assist = assistMode)
         val token = grant(active.device, active.via, peer)
         active.token = token
-        _view.value = View(Phase.COMPLETE)
-        return Result(ResultKind.PAIRED, token)
+        _view.value = View(Phase.COMPLETE, assist = assistMode)
+        return Result(ResultKind.PAIRED, token, assist = assistMode)
+    }
+
+    @Synchronized
+    fun submitAssist(
+        id: String,
+        peer: String,
+        nonce: String,
+        device: PairingRegistry.DeviceInfo,
+        via: PairingRegistry.Via,
+        grantAssist: (PairingRegistry.DeviceInfo, String) -> Triple<String, String, String>?,
+    ): Result {
+        val unavailable = Result(ResultKind.UNAVAILABLE)
+        if (!assistMode || !isCurrent(id) || !PEER.matches(peer) || !NONCE.matches(nonce)) return unavailable
+        val phase = _view.value.phase
+        if (phase == Phase.READY) {
+            request = Request(peer, nonce, device, via)
+            _view.value = _view.value.copy(
+                phase = Phase.PENDING,
+                invitation = "",
+                verification = verificationCode(id, pin, peer, nonce),
+                requestId = "$id:$nonce",
+                controller = PairingRegistry.sanitizeField(device.name),
+            )
+        }
+        val active = request?.takeIf { it.peer == peer && it.nonce == nonce } ?: return unavailable
+        active.token?.let { return Result(ResultKind.PAIRED, it, active.assistGrant, active.permission, assist = true) }
+        if (phase != Phase.APPROVED) return Result(ResultKind.WAITING, assist = true)
+        val granted = grantAssist(active.device, peer) ?: return unavailable
+        val (token, grant, permission) = granted
+        active.token = token
+        active.assistGrant = grant
+        active.permission = permission
+        _view.value = View(Phase.COMPLETE, assist = true)
+        return Result(ResultKind.PAIRED, token, grant, permission, assist = true)
     }
 
     private fun isCurrent(id: String): Boolean = id.isNotEmpty() && this.id == id && now() < expires

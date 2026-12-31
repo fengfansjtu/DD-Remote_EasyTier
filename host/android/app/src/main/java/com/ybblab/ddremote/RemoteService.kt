@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import com.ybblab.ddremote.access.AccessMethod
 import com.ybblab.ddremote.engine.IRemoteEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,41 @@ class RemoteService : Service() {
     private var sessionEngine: IRemoteEngine? = null
     private var engineLaunch: Job? = null
     private var nextEngineLaunchAt = 0L
+    private var assistStateJob: Job? = null
+    private var assistSurfaceOverlay: AssistSurfaceOverlay? = null
+    @Volatile private var lastNotificationKey: String = ""
+    @Volatile private var launchedConsentFallbackId: String = ""
     private val app get() = application as RemoteApp
+
+    private val assistListener = object : AssistCoordinator.Listener {
+        override fun onConsentRequired(request: AssistCoordinator.PendingRequest) {
+            SecurityAlerts.assistRequest(this@RemoteService, request.requestId, request.controllerName, request.fromHostOffer)
+            executor.execute {
+                val shownBySurface = assistSurfaceOverlay?.showConsent(request) == true
+                if (!shownBySurface) {
+                    launchConsentActivityFallback(request.requestId)
+                }
+            }
+        }
+
+        override fun onConsentCleared(requestId: String) {
+            if (launchedConsentFallbackId == requestId) launchedConsentFallbackId = ""
+            assistSurfaceOverlay?.dismissConsent()
+            SecurityAlerts.cancelAssistRequest(this@RemoteService)
+        }
+
+        override fun onSessionChanged(active: AssistCoordinator.ActiveSession?) {
+            mainHandler.post { updateNotification() }
+        }
+
+        override fun onSessionEnded(
+            session: AssistCoordinator.ActiveSession,
+            reason: AssistCoordinator.EndReason,
+            durationMs: Long,
+        ) {
+            mainHandler.post { updateNotification() }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -59,6 +94,10 @@ class RemoteService : Service() {
             val op = when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     logStandbyRestrictions()
+                    app.assist.onScreenLocked()
+                    if (app.accountless.invitations.view.value.assist) {
+                        app.accountless.cancelPairingInvitation()
+                    }
                     "screen_locked"
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> "screen_unlocked"
@@ -96,6 +135,16 @@ class RemoteService : Service() {
             this, screenReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         screenReceiverRegistered = true
+        assistSurfaceOverlay = AssistSurfaceOverlay(applicationContext, app.bridge, app.assist)
+        app.assist.addListener(assistListener)
+        assistStateJob = app.scope.launch {
+            app.assist.state.collect { uiState ->
+                assistSurfaceOverlay?.updateUiState(uiState)
+                if (!destroyed && !intentionalStop && (state == State.RUNNING || state == State.STARTING)) {
+                    updateNotification()
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -109,13 +158,30 @@ class RemoteService : Service() {
         }
         if (intent?.action == ACTION_CLOSE_APP) {
             val packageName = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
-            if (packageName.isNotEmpty()) executor.execute { closeVirtualApp(packageName) }
+            val userId = intent.getIntExtra(EXTRA_USER_ID, hostUserId())
+            if (packageName.isNotEmpty()) executor.execute { closeVirtualApp(packageName, userId) }
+            return if (state == State.RUNNING || state == State.STARTING) START_STICKY else START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_ASSIST_PAUSE) {
+            app.assist.togglePause()
+            updateNotification()
+            return if (state == State.RUNNING || state == State.STARTING) START_STICKY else START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_ASSIST_END) {
+            app.assist.endSession(AssistCoordinator.EndReason.OWNER)
+            updateNotification()
+            return if (state == State.RUNNING || state == State.STARTING) START_STICKY else START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_ASSIST_DECLINE) {
+            val reqId = intent.getStringExtra(EXTRA_ASSIST_REQUEST_ID).orEmpty()
+            if (reqId.isNotEmpty()) app.assist.declineRequest(reqId)
+            SecurityAlerts.cancelAssistRequest(this)
             return if (state == State.RUNNING || state == State.STARTING) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_RENOTIFY) {
             // The owner swiped the session notification away (Android 14 allows it): it comes straight back.
             if (state == State.RUNNING || state == State.STARTING) {
-                updateNotification()
+                updateNotification(force = true)
                 return START_STICKY
             }
             if (server == null) stopSelf()
@@ -192,8 +258,22 @@ class RemoteService : Service() {
         showWaitingForEngine(false)
         nextEngineLaunchAt = 0L
         try {
+            if (currentServer?.displayStartFailure()?.permanent == true) {
+                // Only the server's engine-scoped record may report a permanent denial.
+                engineRecoveryFailure = null
+                sessionEngine = null
+                currentServer.reportEngineRecovery()
+                return
+            }
             if (currentServer != null && sessionEngine === engine) {
-                val active = currentServer.hasActiveControllers()
+                // While Remote Assist is active, physical screen mirroring owns the display instead of VirtualDisplay.
+                if (currentServer.isAssistDisplayActive() || app.assist.currentActive() != null) {
+                    val assistHealth = runCatching { app.bridge.call("assist_status").json }.getOrNull()
+                    if (assistHealth?.optBoolean("ok") == true && (assistHealth.optBoolean("active") || !currentServer.isAssistDisplayActive())) {
+                        return
+                    }
+                }
+                val active = currentServer.hasActiveVirtualControllers()
                 if (!active && !currentServer.isDisplayActive()) return
                 val health = app.bridge.call("display_health").json
                 // The display may be alive even though launching the desktop failed.
@@ -202,20 +282,18 @@ class RemoteService : Service() {
                     currentServer.releaseDisplayIfIdle(force = true)
                     return
                 }
-                currentServer.reportEngineRecovery()
-                sessionEngine = null
             }
-            if (currentServer != null && sessionEngine !== engine) {
-                currentServer.reportEngineRecovery()
-                sessionEngine = null
-            }
+            sessionEngine = null
+            currentServer?.reportEngineRecovery()
             if (app.bridge.connectedEngine() !== engine) return
             synchronized(serverLock) {
                 if (destroyed || intentionalStop) return
                 if (currentServer == null) {
                     checkNotNull(openServer()) { "Remote server unavailable" }
                 } else {
-                    if (currentServer.hasActiveControllers()) {
+                    if (app.assist.currentActive() != null) {
+                        currentServer.ensureAssistDisplayReady(allowDuringRecovery = true)
+                    } else if (currentServer.hasActiveVirtualControllers()) {
                         check(currentServer.ensureDisplayReady(allowDuringRecovery = true)) { "Virtual screen unavailable" }
                     }
                     currentServer.resumeAfterEngineRecovery()
@@ -223,13 +301,18 @@ class RemoteService : Service() {
                 sessionEngine = engine
                 engineRecoveryFailure = null
                 state = State.RUNNING
+                assistSurfaceOverlay?.updateUiState(app.assist.state.value)
                 updateNotification()
             }
         } catch (error: Exception) {
             if (destroyed || intentionalStop) return
             android.util.Log.w("DDRemote", "Remote session engine recovery failed", error)
             if (currentServer != null) {
-                engineRecoveryFailure = "display_unavailable"
+                // A single failed health call can leave the same engine alive. Its next
+                // successful check must resume the sessions before taking the healthy fast path.
+                sessionEngine = null
+                engineRecoveryFailure = if (currentServer.displayStartFailure()?.permanent == true) null
+                    else DisplayStartFailure.UNAVAILABLE.reason
                 currentServer.reportEngineRecovery()
             }
             if (currentServer == null && app.bridge.connectedEngine() === engine) {
@@ -267,8 +350,17 @@ class RemoteService : Service() {
             easyTierSecret = app.easyTierSecret,
             onEasyTierController = app.easytier::controllerJoined,
             accountless = app.accountless,
-            engineNeedsAccess = { !app.bridge.ready() && !app.accessController.state.value.ready },
-            engineFailure = { engineRecoveryFailure },
+            assist = app.assist,
+            engineFailure = {
+                val access = app.accessController.state.value
+                when {
+                    app.bridge.ready() -> engineRecoveryFailure
+                    access.method == AccessMethod.WIRELESS && !access.ready ->
+                        wirelessRecoveryReason(access.wirelessProblem(app.sessions.problem.value))
+                    !access.ready -> "access"
+                    else -> engineRecoveryFailure
+                }
+            },
             onActiveControllersChanged = { names -> mainHandler.post { controllersChanged(names) } },
             onInputDenied = { operation, interactive -> app.inputDiagnostics.recordDenial(operation, interactive) },
             onInputAccepted = { app.inputDiagnostics.clear() },
@@ -358,23 +450,52 @@ class RemoteService : Service() {
         }
     }
 
-    /** Closes [packageName]'s windows on the virtual screen, from the camera/microphone/location notification. */
-    private fun closeVirtualApp(packageName: String) {
+    /** Closes [packageName]'s windows in [userId] on the virtual screen, from the camera/microphone/location notification. */
+    private fun closeVirtualApp(packageName: String, userId: Int) {
         if (!app.bridge.ready()) return
         runCatching {
             val tasks = app.bridge.call("tasks").json.optJSONArray("tasks") ?: return
             for (i in 0 until tasks.length()) {
                 val task = tasks.optJSONObject(i) ?: continue
                 val component = task.optString("component")
+                val taskUser = task.optInt("user", hostUserId())
+                if (taskUser != userId) continue
                 if (ComponentName.unflattenFromString(component)?.packageName != packageName) continue
-                app.bridge.call(org.json.JSONObject().put("op", "close_task").put("id", task.optInt("id")).put("component", component))
+                app.bridge.call(
+                    org.json.JSONObject()
+                        .put("op", "close_task")
+                        .put("id", task.optInt("id"))
+                        .put("component", component)
+                        .put("user", taskUser),
+                )
             }
         }.onFailure { android.util.Log.w("DDRemote", "Could not close the app on the virtual screen", it) }
     }
 
-    private fun updateNotification() {
+    private fun updateNotification(force: Boolean = false) {
         if (destroyed || intentionalStop) return
+        val assistActive = app.assist.currentActive()
+        val key = "${assistActive?.controllerId}|${assistActive?.paused}|${assistActive?.permission}|$waitingForEngine|${activeControllers.joinToString(",")}"
+        if (!force && key == lastNotificationKey) return
+        lastNotificationKey = key
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+    }
+
+    private fun launchConsentActivityFallback(requestId: String) {
+        if (destroyed || intentionalStop || requestId.isEmpty()) return
+        if (launchedConsentFallbackId == requestId) return
+        launchedConsentFallbackId = requestId
+        mainHandler.post {
+            if (destroyed || intentionalStop) return@post
+            if (app.assist.state.value.pendingRequest?.requestId != requestId) return@post
+            runCatching {
+                startActivity(
+                    Intent(this@RemoteService, AssistConsentActivity::class.java)
+                        .putExtra(AssistConsentActivity.EXTRA_REQUEST_ID, requestId)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                )
+            }
+        }
     }
 
     private fun controllersChanged(names: List<String>) {
@@ -447,8 +568,18 @@ class RemoteService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val assistActive = app.assist.currentActive()
         val controllers = activeControllers
+        val title = if (assistActive != null) {
+            getString(if (assistActive.paused) R.string.assist_notif_title_paused else R.string.assist_notif_title_active)
+        } else {
+            getString(R.string.notification_title)
+        }
         val body = when {
+            assistActive != null -> getString(
+                if (assistActive.paused) R.string.assist_notif_body_paused else R.string.assist_notif_body_active,
+                assistActive.controllerName,
+            )
             waitingForEngine -> getString(R.string.notification_needs_engine)
             controllers.isNotEmpty() -> getString(R.string.notification_connected, controllers.joinToString(", "))
             else -> getString(R.string.notification_waiting)
@@ -468,26 +599,54 @@ class RemoteService : Service() {
         // What the lock screen shows when the owner hides notification content there: that remote is on, never who.
         val publicVersion = NotificationCompat.Builder(this, NotificationGate.CHANNEL_SESSION)
             .setSmallIcon(R.drawable.ic_mark)
-            .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(if (controllers.isNotEmpty()) R.string.notification_public_connected else R.string.notification_waiting))
+            .setContentTitle(title)
+            .setContentText(getString(if (controllers.isNotEmpty() || assistActive != null) R.string.notification_public_connected else R.string.notification_waiting))
             .build()
-        return NotificationCompat.Builder(this, NotificationGate.CHANNEL_SESSION)
+        val builder = NotificationCompat.Builder(this, NotificationGate.CHANNEL_SESSION)
             .setSmallIcon(R.drawable.ic_mark)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setDeleteIntent(renotify)
-            .addAction(0, getString(R.string.ui_stop_remote), stopPending)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPublicVersion(publicVersion)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build()
+        if (assistActive != null) {
+            val pausePending = PendingIntent.getService(
+                this,
+                3,
+                Intent(this, RemoteService::class.java).setAction(ACTION_ASSIST_PAUSE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val endPending = PendingIntent.getService(
+                this,
+                4,
+                Intent(this, RemoteService::class.java).setAction(ACTION_ASSIST_END),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(
+                0,
+                getString(if (assistActive.paused) R.string.assist_resume_control else R.string.assist_pause_control),
+                pausePending,
+            )
+            builder.addAction(0, getString(R.string.assist_end), endPending)
+        } else {
+            builder.addAction(0, getString(R.string.ui_stop_remote), stopPending)
+        }
+        return builder.build()
     }
 
     override fun onDestroy() {
+        app.assist.removeListener(assistListener)
+        app.assist.endSession(AssistCoordinator.EndReason.SERVICE_STOPPED)
+        assistStateJob?.cancel()
+        assistStateJob = null
+        assistSurfaceOverlay?.release()
+        assistSurfaceOverlay = null
+        SecurityAlerts.cancelAssistRequest(this)
         app.accountless.stop()
         releaseStandby()
         if (screenReceiverRegistered) {
@@ -537,8 +696,13 @@ class RemoteService : Service() {
         const val ACTION_DISCONNECT = "com.ybblab.ddremote.DISCONNECT"
         const val ACTION_CLOSE_APP = "com.ybblab.ddremote.CLOSE_APP"
         const val ACTION_RENOTIFY = "com.ybblab.ddremote.RENOTIFY"
+        const val ACTION_ASSIST_PAUSE = "com.ybblab.ddremote.ASSIST_PAUSE"
+        const val ACTION_ASSIST_END = "com.ybblab.ddremote.ASSIST_END"
+        const val ACTION_ASSIST_DECLINE = "com.ybblab.ddremote.ASSIST_DECLINE"
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_PACKAGE = "package"
+        const val EXTRA_USER_ID = "user_id"
+        const val EXTRA_ASSIST_REQUEST_ID = "assist_request_id"
         /** Why remote stopped by itself, as written in the log's "reason" field. */
         const val STOP_REASON_NOTIFICATIONS = "notifications_off"
         const val PREFS = "remote_session"

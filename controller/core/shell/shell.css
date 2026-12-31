@@ -17,16 +17,16 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 .topbar-status{flex:1;min-width:0;margin:0;text-align:end;font-size:12px;line-height:16px;color:var(--ink3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topbar .icon-btn{width:34px;height:34px;background:var(--card);color:var(--ink);box-shadow:0 0 0 .5px var(--card-border),var(--card-shadow)}
-.topbar .icon-btn:hover{background:var(--card);color:var(--ink);box-shadow:0 0 0 .5px var(--line),var(--card-shadow)}
+@media (hover:hover) and (pointer:fine){.topbar .icon-btn:hover{background:var(--card);color:var(--ink);box-shadow:0 0 0 .5px var(--line),var(--card-shadow)}}
 .topbar .icon-btn svg{width:17px;height:17px;stroke-width:1.6}
 .topbar-status+.icon-btn{margin-inline-start:2px}
 #refresh-devices[aria-busy="true"] svg{animation:spin .8s linear infinite}
 @media (prefers-reduced-motion:reduce){#refresh-devices[aria-busy="true"] svg{animation:none}}
 
 /* "My devices" labels the list the way a grouped-list header does, inset to the rows' text. */
-.home-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:20px 16px 8px}
-.home-title{margin:0;font-size:var(--ui-support);line-height:18px;font-weight:var(--w-semi);color:var(--ink2)}
-.home-summary{margin:0;font-size:var(--ui-caption);line-height:18px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.home-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 14px 6px}
+.home-title{margin:0;font-size:var(--ui-caption);line-height:16px;font-weight:var(--w-medium);color:var(--ink2)}
+.home-summary{margin:0;font-size:var(--ui-caption);line-height:16px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .home-summary:empty{display:none}
 
 .actions{display:flex;flex-direction:column;gap:8px;margin-top:auto;padding-top:20px}
@@ -42,25 +42,95 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 #phone-list:not([hidden])~.device-discovery::before{content:"";position:absolute;inset:0 16px auto 16px;border-top:.5px solid var(--line)}
 .device-discovery>.g-title{padding:14px 16px 2px}
 
-/* The device list: generous rows, the name over a quiet status line, nothing else competing. */
-#phones-card{border-radius:16px}
-#phones-card .row{min-height:68px;padding:12px 16px;gap:14px}
-#phones-card .row+.row::before{left:66px;right:16px}
-#phones-card .row .text{gap:3px}
-#phones-card .row .t-body{font-size:var(--ui-body);font-weight:var(--w-medium);letter-spacing:-.005em}
-#phones-card .row .t-small{font-size:var(--ui-support);gap:7px}
-#phones-card .phone-row-art{width:36px;height:44px}
-#phones-card .row .chev{width:14px;height:14px;stroke-width:1.8}
-.phone-last{font-size:var(--ui-caption);line-height:1.3;color:var(--ink3);white-space:nowrap}
+/* The device list: crisp Apple iOS inset-grouped rows with subtle inset hairlines. */
+#phones-card{border-radius:14px;padding:2px 0}
+#phones-card .row{min-height:56px;padding:9px 14px;gap:12px}
+#phones-card .row+.row::before{left:60px;right:14px}
+#phones-card .row .text{gap:2px}
+#phones-card .row .t-body{font-size:15px;line-height:20px;font-weight:var(--w-medium);letter-spacing:-.01em}
+#phones-card .row .t-small{font-size:13px;line-height:17px;gap:6px}
+#phones-card .phone-row-art{width:32px;height:40px}
+#phones-card .row .chev{width:14px;height:14px;stroke-width:1.8;transition:transform .18s cubic-bezier(.22,1,.36,1)}
+.phone-row-wrap.expanded .phone-row-btn .chev{transform:rotate(90deg);stroke:var(--ink2)}
 
-/* Adding a device: one quiet line under the list, never a competing card. */
-.add-device{align-self:stretch;display:flex;align-items:center;gap:8px;min-height:var(--ui-touch);margin-top:8px;padding:0 16px;
-  border:0;border-radius:12px;background:transparent;color:var(--ink2);font:var(--w-medium) var(--ui-support)/1.3 var(--sans);cursor:pointer;
-  transition:color .12s,background .12s}
-.add-device:hover{color:var(--ink);background:var(--hover)}
-.add-device svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+/* Adding a device & accepting assist invites: iOS inset-grouped action card matching the device list above. */
+.home-footer-actions{margin-top:12px;border-radius:14px;padding:2px 0}
+.home-action-row{min-height:54px;padding:9px 14px;gap:12px}
+.home-footer-actions .home-action-row+.home-action-row::before{left:58px;right:14px}
+.home-action-tile{width:32px;height:32px;border-radius:9px;background:var(--fill);color:var(--ink)}
+.home-action-tile svg{width:16px;height:16px;stroke-width:1.75}
+.home-action-row .text{gap:1px}
+.home-action-row .text .t-body{font-size:15px;line-height:20px;font-weight:var(--w-medium);letter-spacing:-.01em;color:var(--ink)}
+.home-action-row .text .t-small{font-size:12.5px;line-height:17px;color:var(--ink2)}
+.home-action-row .chev{width:14px;height:14px;stroke-width:1.8}
 
-/* No devices yet: a calm centred page whose one action is adding the first. */
+/* Incoming host-initiated assist request modal (centered, clean, restrained). */
+.assist-offers{position:fixed;inset:0;z-index:45;display:grid;place-items:center;padding:24px;
+  background:rgba(15,23,42,.42);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  animation:assist-fade .16s ease-out}
+@keyframes assist-fade{from{opacity:0}to{opacity:1}}
+.assist-offer-card{width:min(332px,100%);padding:26px 22px 20px;border-radius:24px;
+  background:var(--card);border:.5px solid var(--card-border);
+  box-shadow:0 24px 60px rgba(15,23,42,.26),0 2px 8px rgba(15,23,42,.08);
+  display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}
+.assist-offer-badge{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  background:var(--focus-soft);color:var(--focus);margin-bottom:14px}
+.assist-offer-badge svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.assist-offer-title{margin:0;font-size:18px;line-height:24px;font-weight:var(--w-semi);color:var(--ink)}
+.assist-offer-peer{margin:8px 0 0;font-size:15px;line-height:21px;font-weight:var(--w-medium);color:var(--ink);
+  max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assist-offer-sub{margin:4px 0 20px;font-size:13.5px;line-height:19px;color:var(--ink2)}
+.assist-offer-actions{display:flex;gap:10px;width:100%}
+.assist-offer-actions .btn{flex:1;min-height:44px;height:44px;border-radius:12px;font-size:14px;font-weight:var(--w-medium)}
+
+/* Device row + inline expandable action drawer (Remote control / Remote assist / Rename). */
+.phone-row-wrap{position:relative;display:flex;flex-direction:column}
+.phone-row-wrap+.phone-row-wrap::before{content:"";position:absolute;top:0;left:62px;right:16px;border-top:.5px solid var(--line)}
+.phone-row-head{position:relative;display:flex;align-items:center}
+.phone-row-btn{width:100%;min-width:0}
+.phone-row-wrap.expanded .phone-row-btn,
+.phone-row-wrap.expanded .phone-row-btn:hover:not(:disabled){background:transparent}
+.phone-row-wrap.expanded .phone-row-btn:active:not(:disabled){background:var(--fill)}
+.phone-row-wrap.expanded .phone-row-btn .text{margin-inline-end:36px}
+.phone-meta-right{display:inline-flex;align-items:center;gap:6px;flex:none}
+
+.phone-rename-btn{position:absolute;right:38px;top:50%;transform:translateY(-50%);
+  width:28px;height:28px;padding:0;border:0;border-radius:999px;background:var(--fill);color:var(--ink2);
+  display:grid;place-items:center;cursor:pointer;transition:background .12s,color .12s,transform .1s}
+.phone-rename-btn:active{transform:translateY(-50%) scale(.94);background:var(--hover);color:var(--ink)}
+.phone-rename-btn.active{background:var(--ink);color:var(--card)}
+@media (hover:hover) and (pointer:fine){
+  .phone-rename-btn:hover{background:var(--hover);color:var(--ink)}
+  .phone-rename-btn.active:hover{background:var(--ink);color:var(--card);opacity:.9}
+}
+.phone-rename-btn svg{width:13.5px;height:13.5px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.phone-drawer{padding:2px 12px 12px;display:flex;flex-direction:column;gap:8px;animation:drawer-in .16s cubic-bezier(.22,1,.36,1)}
+@keyframes drawer-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.phone-drawer{animation:none}}
+.phone-mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (max-width:340px){.phone-mode-grid{grid-template-columns:1fr}}
+.phone-mode-btn{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;padding:10px 11px;
+  border:.5px solid rgba(16,24,40,.06);border-radius:12px;background:#F5F5F8;color:var(--ink);text-align:left;cursor:pointer;
+  transition:background .12s,border-color .12s,transform .1s,opacity .12s}
+.phone-mode-btn:active:not(:disabled){background:var(--hover);transform:scale(.985)}
+@media (hover:hover) and (pointer:fine){.phone-mode-btn:hover:not(:disabled){background:var(--hover);border-color:rgba(16,24,40,.1)}}
+.phone-mode-btn:disabled{opacity:.42;cursor:default}
+.phone-mode-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
+.phone-mode-icon{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+  background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.07),0 0 0 .5px rgba(16,24,40,.05)}
+.phone-mode-icon svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.phone-mode-chev{flex:none;width:13px;height:13px;fill:none;stroke:var(--ink3);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.phone-mode-copy{display:flex;flex-direction:column;gap:1px;min-width:0;width:100%}
+.phone-mode-title{font-size:14.5px;line-height:19px;font-weight:var(--w-medium);letter-spacing:-.01em;color:var(--ink)}
+.phone-mode-desc{font-size:12px;line-height:16px;color:var(--ink2)}
+
+.phone-rename-form{display:flex;flex-direction:column;gap:8px}
+.phone-rename-input{height:40px;padding:0 12px;font-size:14.5px}
+.phone-rename-actions{display:flex;gap:8px}
+.phone-rename-actions .btn{flex:1;min-height:38px;height:38px;font-size:13.5px;border-radius:10px}
+
+/* No devices yet: a calm centred page whose grouped action card sits cleanly below the illustration. */
 .empty-stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 12px 8px}
 .empty-art{width:58px;height:106px;margin-bottom:24px}
 .empty-art .device-art{transform:scale(1.2);transform-origin:0 0}
@@ -69,9 +139,8 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 #phones.empty{flex:1;justify-content:center;padding-bottom:10vh}
 #phones.empty .empty-stage{flex:none;padding:0 12px}
 #phones.empty .home-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#phones.empty .add-device{align-self:center;justify-content:center;min-width:160px;margin-top:24px;padding:0 20px;border-radius:12px;
-  background:var(--ink);color:var(--card);font-weight:var(--w-semi)}
-#phones.empty .add-device:hover{background:var(--ink);opacity:.88}
+#phones.empty .home-footer-actions{margin-top:24px}
+#phones.empty #add-device .home-action-tile{background:var(--ink);color:var(--card)}
 
 #device-home{flex:1;display:flex;flex-direction:column}
 
@@ -87,14 +156,14 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 #pair-choice .pair-section{margin-top:8px}
 .add-page .g-title{padding:0 4px 8px 14px}
 .add-page .g-foot{margin:8px 14px 0}
-.add-page .pair-group .pair-action{min-height:62px;padding:12px 14px;gap:12px}
-.desktop .add-page .pair-group .pair-action{min-height:58px;padding:11px 14px;gap:12px}
-.add-page .pair-group .pair-action+.pair-action::before{left:60px;right:14px}
-.desktop .add-page .pair-group .pair-action+.pair-action::before{left:58px;right:14px}
-.add-page .row .pair-tile,.add-page .pair-account-top .pair-tile{width:34px;height:34px;border-radius:10px}
-.desktop .add-page .row .pair-tile,.desktop .add-page .pair-account-top .pair-tile{width:32px;height:32px;border-radius:9px}
-.add-page .pair-tile svg{width:17px;height:17px}
-.desktop .add-page .pair-tile svg{width:16px;height:16px}
+.add-page .pair-group .pair-action{min-height:54px;padding:10px 14px;gap:12px}
+.desktop .add-page .pair-group .pair-action{min-height:50px;padding:9px 14px;gap:12px}
+.add-page .pair-group .pair-action+.pair-action::before{left:58px;right:14px}
+.desktop .add-page .pair-group .pair-action+.pair-action::before{left:56px;right:14px}
+.add-page .row .pair-tile,.add-page .pair-account-top .pair-tile{width:32px;height:32px;border-radius:9px}
+.desktop .add-page .row .pair-tile,.desktop .add-page .pair-account-top .pair-tile{width:30px;height:30px;border-radius:9px}
+.add-page .pair-tile svg{width:16px;height:16px}
+.desktop .add-page .pair-tile svg{width:15px;height:15px}
 .add-page .pair-action .text{gap:2px}
 .add-page .pair-action .text .t-body{font-weight:var(--w-medium);letter-spacing:-.005em}
 .add-page .pair-action .text .t-body,.add-page .pair-action .text .t-small{white-space:normal}
@@ -108,7 +177,7 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 .readable-ui .pair-seg button[aria-checked="true"]{font-weight:var(--w-semi)}
 .desktop .add-page .pair-seg button{min-height:28px}
 
-.pair-card{display:flex;flex-direction:column;gap:14px;padding:18px 16px}
+.pair-card{display:flex;flex-direction:column;gap:12px;padding:14px}
 .pair-card-hint{margin:0;text-align:center;font-size:var(--ui-support);line-height:1.5;color:var(--ink2);text-wrap:balance}
 .pair-actions{display:flex;flex-direction:column;gap:8px}
 .pair-actions:not(:has(>button:not([hidden]))){display:none}
@@ -152,7 +221,7 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 .pair-mini-spinner{width:14px;height:14px;border-width:1.75px}
 .readable-ui .pair-inline-btn{min-height:30px;padding:4px 10px;font-size:var(--ui-support);color:var(--ink)}
 
-.pair-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:24px 18px 20px}
+.pair-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:18px 16px 16px}
 .pair-hero .t-large{margin-top:2px}
 .pair-hero .t-small{max-width:320px;line-height:1.55;text-wrap:balance}
 .add-page .pair-code-panel{width:100%;margin-top:4px;background:var(--fill);border-radius:12px}
@@ -163,7 +232,7 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 #pair-cat-wait-pill{white-space:normal}
 .pair-cat-detail{margin-top:-6px;font-variant-numeric:tabular-nums}
 
-.pair-account-card{display:flex;flex-direction:column;gap:12px;padding:18px 16px}
+.pair-account-card{display:flex;flex-direction:column;gap:10px;padding:14px}
 .pair-account-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .pair-account-card .t-large{margin-top:2px}
 .pair-account-card .t-small{line-height:1.55}
@@ -174,31 +243,42 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 .method-message:empty{display:none}
 @media (prefers-reduced-motion:reduce){.pair-page{animation:none}}
 
-/* One Android device: it stands on its own in the middle of the screen, the way iOS presents a single nearby
-   device, with the one action within reach of the thumb and adding another as a quiet link beneath it. */
-#phones.solo{flex:1}
-#phones.solo .home-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#phones.solo #phones-card{flex:1;display:flex;flex-direction:column;background:none;border:0;box-shadow:none;overflow:visible}
-.hero-card{flex:1;display:flex;flex-direction:column;padding:0}
-.hero-stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
-  min-height:260px;padding:24px 8px 32px}
-.hero-art{width:77px;height:141px;margin-bottom:28px}
-.hero-art .device-art{transform:scale(1.6);transform-origin:0 0}
-.hero-title{max-width:100%;margin:0;font-size:22px;line-height:1.25;font-weight:var(--w-semi);letter-spacing:-.02em;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hero-status{display:flex;align-items:center;justify-content:center;gap:7px;max-width:100%;margin:8px 0 0;
-  font-size:var(--ui-support);line-height:1.4;color:var(--ink2)}
-.hero-status span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hero-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--ink3)}
-.hero-dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
-.readable-ui .hero-go{flex:none;min-height:48px;border-radius:12px;font-weight:var(--w-semi);letter-spacing:.01em}
-#phones.solo .add-device{align-self:center;justify-content:center;margin-top:8px}
-/* settings: this computer at the top, the way system settings open with the account */
-.me-card{display:flex;align-items:center;gap:14px;padding:16px}
-.me-icon{flex:none;width:48px;height:48px;border-radius:var(--r-card);display:grid;place-items:center;color:var(--ink);background:var(--fill)}
-.me-icon svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.me-text{min-width:0;display:flex;flex-direction:column;gap:2px}
+/* settings: this computer at the top, compact and proportional to the cards below */
+.me-card{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.me-icon{flex:none;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:var(--ink);background:var(--fill)}
+.me-icon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.me-text{min-width:0;display:flex;flex-direction:column;gap:1px}
 .me-text :is(.me-name,.me-detail){overflow-wrap:anywhere}
+
+/* Quiet collapsible section info toggle (ⓘ) & card-based trusted Android device list. */
+.g-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 6px 6px 14px}
+.g-title-row .g-title{padding:0;flex:1;min-width:0}
+.info-tip-btn{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink3);
+  display:grid;place-items:center;cursor:pointer;transition:background .12s,color .12s}
+.info-tip-btn:active,.info-tip-btn[aria-expanded="true"]{background:var(--fill);color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.info-tip-btn:hover{background:var(--fill);color:var(--ink)}}
+.info-tip-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.info-tip-panel{margin:0 0 10px;padding:10px 14px;border-radius:12px;background:var(--fill);font-size:12.5px;line-height:17px;color:var(--ink2);animation:sub-in .14s ease-out}
+.info-tip-card{margin:0 0 12px;border-radius:12px;background:var(--fill);overflow:hidden;padding:2px 0;animation:sub-in .14s ease-out}
+.info-tip-item{position:relative;display:flex;flex-direction:column;gap:2px;padding:9px 14px}
+.info-tip-item+.info-tip-item::before{content:"";position:absolute;top:0;left:14px;right:14px;border-top:.5px solid var(--line)}
+.info-tip-item .info-value{font-size:13.5px;line-height:18px;font-weight:var(--w-medium);color:var(--ink)}
+.info-tip-item .info-hint{font-size:12px;line-height:16px;color:var(--ink2)}
+
+.trust-device-list{display:flex;flex-direction:column;gap:10px}
+.trust-device-card{background:var(--card);border-radius:var(--r-card);box-shadow:var(--card-shadow);overflow:hidden}
+.trust-device-head{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.trust-device-art{flex:none;width:30px;height:38px;display:grid;place-items:center}
+.trust-device-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.trust-device-name{font-size:15px;line-height:20px;font-weight:var(--w-medium);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trust-device-sub{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:17px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trust-device-foot{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px}
+.trust-device-foot::before{content:"";position:absolute;top:0;left:14px;right:14px;border-top:.5px solid var(--line)}
+.trust-device-code{display:flex;flex-direction:column;gap:1px;min-width:0}
+.trust-device-code .info-label{font-size:11px;line-height:14px;color:var(--ink3)}
+.pin-code-text{font-family:var(--mono);font-size:13px;line-height:18px;font-weight:var(--w-medium);letter-spacing:.06em;color:var(--ink);font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
+.pin-row-actions{display:flex;align-items:center;gap:2px;flex:none}
+.trust-device-foot .btn-text{min-height:30px;padding:4px 8px;font-size:12.5px;line-height:16px}
 
 /* ---- trailing details of a device row ---- */
 .phone-meta-right{display:flex;align-items:center;gap:8px;flex:none}
@@ -216,15 +296,6 @@ body{background:var(--canvas);color:var(--ink);font:13.5px/19px var(--sans);-web
 .pgroup:first-child{margin-top:0}
 .pad-steps{padding:14px}
 .section-gap{margin-top:22px}
-
-.pin-row{display:flex;flex-direction:column;gap:8px;padding:12px 14px;position:relative}
-.pin-row+.pin-row::before{content:"";position:absolute;top:0;left:14px;right:14px;border-top:.5px solid var(--line)}
-.pin-row-top{display:flex;align-items:center;gap:10px}
-.pin-row-top .text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.pin-row-top .t-body{font-weight:var(--w-medium);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pin-row-code{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;padding:4px 10px;border-radius:var(--r-control);background:var(--fill)}
-.pin-code-text{font-family:var(--mono);font-size:var(--ui-support);font-weight:var(--w-semi);letter-spacing:.06em;color:var(--ink);font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
-.pin-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 
 .alert-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:20px 18px}
 .alert-hero .t-large{margin-top:4px}

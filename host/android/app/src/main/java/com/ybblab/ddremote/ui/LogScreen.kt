@@ -251,7 +251,8 @@ fun ConnectionLogScreen(app: RemoteApp, onBack: () -> Unit, onOpenUse: (String) 
                 Segmented(
                     listOf(
                         stringResource(R.string.ui_log_all),
-                        stringResource(R.string.ui_log_uses),
+                        stringResource(R.string.ui_log_control),
+                        stringResource(R.string.ui_log_assist),
                         stringResource(R.string.ui_log_security),
                     ),
                     filter,
@@ -263,6 +264,7 @@ fun ConnectionLogScreen(app: RemoteApp, onBack: () -> Unit, onOpenUse: (String) 
                 value = search, onValueChange = { search = it }, singleLine = true,
                 label = { Text(stringResource(R.string.ui_log_search)) },
                 placeholder = { Text(stringResource(R.string.ui_log_search_hint)) },
+                shape = AppShapes.Control,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
 
@@ -271,7 +273,7 @@ fun ConnectionLogScreen(app: RemoteApp, onBack: () -> Unit, onOpenUse: (String) 
             Box(Modifier.weight(1f)) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(), state = list,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
             ) {
                 if (intact == false) {
                     item(key = "integrity_warning", contentType = "warning") {
@@ -328,7 +330,7 @@ fun ConnectionLogScreen(app: RemoteApp, onBack: () -> Unit, onOpenUse: (String) 
                             is TimelineSlot.Entry -> when (it.group.item) {
                                 is Item.Use -> "use"
                                 is Item.Refused, is Item.UnlockFailed, is Item.AuthFailed, is Item.LeakDetected,
-                                is Item.SensitiveUse, is Item.Access -> "alert"
+                                is Item.SensitiveUse, is Item.Access, is Item.AssistDeclined -> "alert"
                                 else -> "event"
                             }
                         }
@@ -655,11 +657,12 @@ private fun TimelineEntryItem(
     val railColor = MaterialTheme.colorScheme.outlineVariant
     val dotColor = when {
         isLive -> Ink.live
+        item is Item.Use && item.mode == LogDigest.Mode.ASSIST -> blue
         item is Item.Use -> Ink.primary
         item is Item.ServiceState -> if (item.started) Ink.live else Ink.tertiary
         item is Item.Paired -> blue
         item is Item.Refused || item is Item.UnlockFailed || item is Item.AuthFailed || item is Item.SensitiveUse ||
-            item is Item.Access -> StatusWarning
+            item is Item.Access || item is Item.AssistDeclined -> StatusWarning
         item is Item.Removed || item is Item.RemovedAll || item is Item.LeakDetected -> StatusError
         else -> Ink.secondary
     }
@@ -703,6 +706,17 @@ private fun TimelineEntryItem(
         Box(Modifier.weight(1f).padding(start = 8.dp, bottom = if (isLastInDay) 4.dp else 10.dp)) {
             when (item) {
                 is Item.Use -> UseCard(group.items.filterIsInstance<Item.Use>(), live, onOpenUse)
+                is Item.AssistDeclined -> AlertTimelineCard(
+                    title = repeatTitle(count, assistDeclinedTitle(item.reason)),
+                    who = item.device.name.ifEmpty { deviceKind(item.device.platform, item.device.client) },
+                    detail = withSpan(
+                        listOf(
+                            assistInitiatorLabel(item.initiator),
+                            assistPermissionLabel(item.permission),
+                        ).filter { it.isNotEmpty() }.joinToString(" · "),
+                    ),
+                    tint = StatusWarning,
+                )
                 is Item.Refused -> AlertTimelineCard(
                     title = repeatTitle(count, stringResource(R.string.ui_log_refused)),
                     who = deviceKind(item.device.platform, item.device.client).ifEmpty { item.device.name },
@@ -778,9 +792,10 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
     val newest = uses.first()
     val oldest = uses.last()
     val single = uses.size == 1
+    val isAssist = newest.mode == LogDigest.Mode.ASSIST
     val isLive = uses.any { it.session in live }
     var open by rememberSaveable(oldest.session) { mutableStateOf(false) }
-    val routes = uses.map { routeName(it.route) }.distinct().joinToString(" / ")
+    val routes = uses.map { routeName(it.route) }.filter { it.isNotEmpty() }.distinct().joinToString(" / ")
     val apps = remember(uses) { LogDigest.combine(uses.reversed().map { it.summary }) }
     val span = if (newest.endMs != null) stringResource(R.string.ui_log_span, clockTime(oldest.timeMs), clockTime(newest.endMs))
     else stringResource(R.string.ui_log_started_at, clockTime(oldest.timeMs))
@@ -790,14 +805,18 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
         onClick = { if (single) onOpenUse(newest.session) else open = !open },
         shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, if (isLive) Ink.live.copy(alpha = 0.35f) else Ink.cardBorder),
         modifier = Modifier.fillMaxWidth().shadow(
-            elevation = 2.dp, shape = AppShapes.Card, ambientColor = Color(0x14101828), spotColor = Color(0x10101828),
+            elevation = 0.5.dp, shape = AppShapes.Card, ambientColor = Color(0x0A101828), spotColor = Color(0x08101828),
         ),
     ) {
-        Column(Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(deviceIcon(newest.device.platform), null, tint = Ink.primary, modifier = Modifier.size(15.dp))
+                Icon(
+                    deviceIcon(newest.device.platform),
+                    null,
+                    tint = if (isAssist) AccentBlue else Ink.primary,
+                    modifier = Modifier.size(15.dp),
+                )
                 Spacer(Modifier.width(7.dp))
                 Text(
                     newest.device.name.ifEmpty { stringResource(R.string.ui_unknown_device) },
@@ -807,7 +826,9 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
+                ModeBadge(isAssist = isAssist)
+                Spacer(Modifier.width(6.dp))
                 when {
                     isLive -> StatusPill(stringResource(R.string.ui_in_progress), Ink.live)
                     else -> Surface(shape = CircleShape, color = Ink.fill) {
@@ -832,11 +853,25 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
                 )
             }
 
+            val metaParts = buildList {
+                add(span)
+                if (!single) add(formatDuration(busy))
+                if (routes.isNotEmpty()) add(routes)
+                if (isAssist) {
+                    val perm = assistPermissionLabel(newest.permission)
+                    if (perm.isNotEmpty()) add(perm)
+                    val init = assistInitiatorLabel(newest.initiator)
+                    if (init.isNotEmpty()) add(init)
+                    if (newest.temporaryGuest) add(stringResource(R.string.ui_log_assist_temp_tag))
+                    val reason = assistEndReasonLabel(newest.endReason)
+                    if (reason.isNotEmpty()) add(reason)
+                }
+            }
             Text(
-                (if (single) listOf(span, routes) else listOf(span, formatDuration(busy), routes)).joinToString(" · "),
+                metaParts.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.secondary,
-                maxLines = 1,
+                maxLines = if (isAssist) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -853,6 +888,16 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
 
             if (!single && open) Column(Modifier.padding(top = 8.dp)) {
                 uses.forEach { use ->
+                    val subMeta = if (use.mode == LogDigest.Mode.ASSIST) {
+                        listOf(
+                            routeName(use.route),
+                            assistPermissionLabel(use.permission),
+                            assistEndReasonLabel(use.endReason),
+                        ).filter { it.isNotEmpty() }.joinToString(" · ")
+                    } else {
+                        listOf(routeName(use.route), use.apps.joinToString(", "))
+                            .filter { it.isNotEmpty() }.joinToString(" · ")
+                    }
                     Row(
                         Modifier.fillMaxWidth().clip(AppShapes.Small).clickable { onOpenUse(use.session) }
                             .padding(horizontal = 4.dp, vertical = 7.dp),
@@ -865,7 +910,7 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
                             color = Ink.primary,
                         )
                         Text(
-                            listOf(routeName(use.route), use.apps.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · "),
+                            subMeta,
                             style = MaterialTheme.typography.bodySmall,
                             color = Ink.secondary,
                             maxLines = 1,
@@ -879,6 +924,56 @@ private fun UseCard(uses: List<Item.Use>, live: Set<String>, onOpenUse: (String)
             }
         }
     }
+}
+
+@Composable
+private fun ModeBadge(isAssist: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            Modifier.size(6.dp).background(if (isAssist) AccentBlue else Ink.tertiary, CircleShape),
+        )
+        Text(
+            stringResource(if (isAssist) R.string.ui_log_mode_assist else R.string.ui_log_mode_control),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = if (isAssist) AccentBlue else Ink.secondary,
+        )
+    }
+}
+
+@Composable
+private fun assistPermissionLabel(permission: String): String = when (permission) {
+    "view_only" -> stringResource(R.string.assist_perm_view_only)
+    "control" -> stringResource(R.string.assist_perm_control)
+    else -> ""
+}
+
+@Composable
+private fun assistInitiatorLabel(initiator: String): String = when (initiator) {
+    "host" -> stringResource(R.string.ui_log_assist_init_host)
+    "invite" -> stringResource(R.string.ui_log_assist_init_invite)
+    "controller" -> stringResource(R.string.ui_log_assist_init_controller)
+    else -> ""
+}
+
+@Composable
+private fun assistEndReasonLabel(reason: String): String = when (reason) {
+    "owner" -> stringResource(R.string.ui_log_assist_end_owner)
+    "controller" -> stringResource(R.string.ui_log_assist_end_controller)
+    "screen_locked" -> stringResource(R.string.ui_log_assist_end_locked)
+    "engine_lost" -> stringResource(R.string.ui_log_assist_end_engine)
+    "service_stopped" -> stringResource(R.string.ui_log_assist_end_service)
+    else -> ""
+}
+
+@Composable
+private fun assistDeclinedTitle(reason: String): String = when (reason) {
+    "expired" -> stringResource(R.string.ui_log_assist_expired)
+    "screen_locked" -> stringResource(R.string.ui_log_assist_blocked_locked)
+    else -> stringResource(R.string.ui_log_assist_declined)
 }
 
 private const val MAX_APPS_SHOWN = 4
@@ -1006,9 +1101,8 @@ private fun PermissionCard(group: LogDigest.Group) {
     val who = if (devices.isEmpty()) stringResource(R.string.ui_log_no_controller) else devices.joinToString(", ")
 
     Surface(
-        shape = AppShapes.Control,
+        shape = AppShapes.Card,
         color = StatusWarning.copy(alpha = 0.06f),
-        border = BorderStroke(0.5.dp, StatusWarning.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
@@ -1064,12 +1158,11 @@ private fun repeatTitle(count: Int, title: String): String =
 @Composable
 private fun AlertTimelineCard(title: String, who: String, detail: String, tint: Color) {
     Surface(
-        shape = AppShapes.Control,
-        color = tint.copy(alpha = 0.08f),
-        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.28f)),
+        shape = AppShapes.Card,
+        color = tint.copy(alpha = 0.07f),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = tint, modifier = Modifier.weight(1f))
                 if (who.isNotEmpty()) {
@@ -1140,11 +1233,12 @@ fun SessionDetailScreen(app: RemoteApp, session: String, onBack: () -> Unit) {
         }
         return
     }
+    val isAssist = use.mode == LogDigest.Mode.ASSIST
     val live = snapshot.viewers.any { it.session == session }
     val device = remember(trustVersion) { app.trust.device(use.device.id) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     if (live) LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) } }
-    val end = use.endMs ?: if (live) now else use.events.last().timeMs
+    val end = use.endMs ?: if (live) now else (use.events.lastOrNull()?.timeMs ?: use.timeMs)
     val events = remember(use) { LogDigest.compactEvents(use.events) }
     if (confirm && device != null) ConfirmDialog(
         stringResource(R.string.ui_not_me_action), stringResource(R.string.ui_remove_device_note, device.name), stringResource(R.string.ui_remove),
@@ -1154,22 +1248,61 @@ fun SessionDetailScreen(app: RemoteApp, session: String, onBack: () -> Unit) {
             app.trust.revokeDevice(device.id)
         }, onDismiss = { confirm = false },
     )
-    SubScreen(stringResource(R.string.ui_use_title), onBack = onBack) { padding ->
+    SubScreen(
+        stringResource(if (isAssist) R.string.ui_use_assist_title else R.string.ui_use_control_title),
+        onBack = onBack,
+    ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
                 Card {
-                    ListRow(use.device.name.ifEmpty { stringResource(R.string.ui_unknown_device) },
-                        listOf(deviceKind(use.device.platform, use.device.client), use.device.os).filter { it.isNotEmpty() }.joinToString(" · "),
-                        leading = { IconTile(deviceIcon(use.device.platform)) }) {
-                        if (live) StatusPill(stringResource(R.string.ui_in_progress), Ink.live)
-                        else TrailingValue(stringResource(R.string.ui_ended), Ink.secondary)
+                    Column {
+                        ListRow(
+                            use.device.name.ifEmpty { stringResource(R.string.ui_unknown_device) },
+                            listOf(
+                                stringResource(if (isAssist) R.string.ui_log_mode_assist_screen else R.string.ui_log_mode_control_screen),
+                                deviceKind(use.device.platform, use.device.client),
+                                use.device.os,
+                            ).filter { it.isNotEmpty() }.joinToString(" · "),
+                            leading = { IconTile(deviceIcon(use.device.platform)) },
+                        ) {
+                            if (live) StatusPill(stringResource(R.string.ui_in_progress), Ink.live)
+                            else ModeBadge(isAssist = isAssist)
+                        }
+                        if (isAssist && use.temporaryGuest) {
+                            Text(
+                                stringResource(R.string.ui_log_assist_temp_detail),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AccentBlue,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            )
+                        }
                     }
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(stringResource(R.string.ui_stat_start), "${dayName(use.timeMs)} ${clockTime(use.timeMs)}", Modifier.weight(1f))
                     Stat(stringResource(R.string.ui_stat_duration), formatDuration(end - use.timeMs), Modifier.weight(1f))
-                    Stat(stringResource(R.string.ui_stat_route), routeName(use.route), Modifier.weight(1f))
+                    Stat(stringResource(R.string.ui_stat_route), routeName(use.route).ifEmpty { "—" }, Modifier.weight(1f))
+                }
+                if (isAssist) {
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Stat(
+                            stringResource(R.string.ui_stat_initiator),
+                            assistInitiatorLabel(use.initiator).ifEmpty { "—" },
+                            Modifier.weight(1f),
+                        )
+                        Stat(
+                            stringResource(R.string.ui_stat_permission),
+                            assistPermissionLabel(use.permission).ifEmpty { "—" },
+                            Modifier.weight(1f),
+                        )
+                        Stat(
+                            stringResource(R.string.ui_stat_end_reason),
+                            if (live) stringResource(R.string.ui_in_progress)
+                            else assistEndReasonLabel(use.endReason).ifEmpty { stringResource(R.string.ui_ended) },
+                            Modifier.weight(1f),
+                        )
+                    }
                 }
 
                 if (use.summary.isNotEmpty()) {
@@ -1190,13 +1323,35 @@ fun SessionDetailScreen(app: RemoteApp, session: String, onBack: () -> Unit) {
                         val next = events.drop(i + 1).firstOrNull { it is Event.AppOpened || it is Event.Ended }?.timeMs ?: end
                         val (title, detail, color) = when (event) {
                             is Event.Unlocked -> Triple(stringResource(R.string.ui_tl_unlocked), "", Ink.secondary)
-                            is Event.Connected -> Triple(stringResource(R.string.ui_tl_connected),
-                                stringResource(R.string.ui_tl_connected_detail, routeName(event.route)), Ink.live)
+                            is Event.Connected -> Triple(
+                                stringResource(if (isAssist) R.string.ui_tl_assist_connected else R.string.ui_tl_connected),
+                                stringResource(R.string.ui_tl_connected_detail, routeName(event.route)),
+                                if (isAssist) AccentBlue else Ink.live,
+                            )
                             is Event.RouteChanged -> Triple(stringResource(R.string.ui_tl_route, routeName(event.route)), "", Ink.secondary)
                             is Event.AppOpened -> Triple(stringResource(R.string.ui_tl_app, event.label),
                                 if (next > event.timeMs && (next != end || !live)) stringResource(R.string.ui_tl_for, formatDuration(next - event.timeMs))
                                 else stringResource(R.string.ui_tl_still), Ink.primary)
-                            is Event.Ended -> Triple(stringResource(R.string.ui_tl_ended), "", Ink.secondary)
+                            is Event.AssistPermissionChanged -> Triple(
+                                stringResource(R.string.ui_tl_assist_perm_changed, assistPermissionLabel(event.permission)),
+                                "",
+                                AccentBlue,
+                            )
+                            is Event.AssistPaused -> Triple(
+                                stringResource(if (event.paused) R.string.ui_tl_assist_paused else R.string.ui_tl_assist_resumed),
+                                "",
+                                StatusWarning,
+                            )
+                            is Event.AssistOwnerTakeover -> Triple(
+                                stringResource(R.string.ui_tl_assist_owner_takeover),
+                                "",
+                                Ink.secondary,
+                            )
+                            is Event.Ended -> Triple(
+                                stringResource(if (isAssist) R.string.ui_tl_assist_ended else R.string.ui_tl_ended),
+                                assistEndReasonLabel(event.reason),
+                                Ink.secondary,
+                            )
                             is Event.SensitiveUse -> Triple(
                                 stringResource(
                                     if (event.active) R.string.ui_tl_sensitive_start else R.string.ui_tl_sensitive_stop,
@@ -1240,21 +1395,30 @@ fun SessionDetailScreen(app: RemoteApp, session: String, onBack: () -> Unit) {
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
     Surface(
-        shape = AppShapes.Control,
+        shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, Ink.cardBorder),
-        modifier = modifier.then(
-            Modifier.shadow(
-                elevation = 2.dp,
-                shape = AppShapes.Control,
-                ambientColor = Color(0x14101828),
-                spotColor = Color(0x10101828),
-            )
+        modifier = modifier.shadow(
+            elevation = 0.5.dp,
+            shape = AppShapes.Card,
+            ambientColor = Color(0x0A101828),
+            spotColor = Color(0x08101828),
         ),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Ink.secondary, maxLines = 1)
-            Text(value, style = MaterialTheme.typography.titleSmall, color = Ink.primary, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Ink.secondary,
+                maxLines = 1,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                color = Ink.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
         }
     }
 }

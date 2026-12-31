@@ -11,6 +11,7 @@ namespace DDRemote;
 static class Native
 {
     public static readonly IntPtr HWND_BROADCAST = new(0xffff);
+    public static readonly int ShowMessage = RegisterWindowMessage("DDRemote.Controller.Show");
     public const int WM_SIZING = 0x0214;
     public const int WM_SYSCOMMAND = 0x0112;
     public const int WMSZ_LEFT = 1, WMSZ_RIGHT = 2, WMSZ_TOP = 3, WMSZ_TOPLEFT = 4, WMSZ_TOPRIGHT = 5,
@@ -22,6 +23,10 @@ static class Native
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int RegisterWindowMessage(string message);
+
+    // Startup failures can occur before WinForms is available.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
 
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);

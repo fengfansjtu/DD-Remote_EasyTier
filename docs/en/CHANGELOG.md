@@ -8,6 +8,15 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.1-easytier] - 2026-12-31
+
+- Synced all new features and fixes from upstream DD-Remote 0.4.2, 0.5.0 and 0.5.1, listed under those versions below. Highlights are Remote Assist, app clones and secondary profiles, the redesigned Allowed Apps page, device nicknames, and switching back to a direct LAN connection when both devices rejoin the same Wi-Fi network.
+- **Update both the host and controller apps.** If "Allow all apps" was on, it becomes an allowlist of your current apps. Apps installed later stay off until you turn them on.
+- Paired controllers can use Remote Assist through EasyTier. One-time assist invitations without an account still go through Tailcat.
+- Connections through EasyTier also try to switch back to the local network when both devices rejoin the same Wi-Fi network.
+- Adapted to this edition's separate package name: during Remote Assist, the controller cannot operate the DD-Remote host app itself.
+- Still embeds EasyTier v2.7.2. Existing EasyTier networks, pairings and the separate Android package IDs are unchanged (`versionCode` 15).
+
 ## [0.4.1-easytier.2] - 2026-12-28
 
 - **The original Tailscale networking is back.** Signing in with Tailscale and pairing with Tailcat work as in upstream 0.4.1, and EasyTier is now an extra, optional method. Local network, Tailcat, Tailscale and EasyTier can all be on at once and share the same pairing. Existing EasyTier networks and pairings carry over; Tailscale and Tailcat start turned off.
@@ -33,6 +42,33 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Synced all upstream DD-Remote 0.4.1 improvements and fixes: unified route recovery and virtual LAN (100.64.0.0/10 & VPN) pairing, rolling presence probes, healthy active route preservation, wider WebRTC disconnect grace period, throttled resync keyframes and steadier weak-network quality adaptation, screen-off session and Root/Shizuku standby recovery, virtual display and keyboard binding fixes, audio recovery after engine changes or session unlock, stale host key handle recovery with clearer password save errors, Android profile isolation for audio/sensitive-access logs, Windows locale ID lookup fix, and v1/v2/v3 APK signature verification.
 - Upgraded embedded userspace EasyTier helper (`easytier-helper`) from v2.7.1 to **v2.7.2** (stable): lower memory usage, staggered offline peer reconnect backoff, improved multi-interface QUIC/UDP reliability, proxy/QUIC resource leak fixes, and security hardening.
 - Pre-filled default EasyTier network name and secret as `DD-Remote_EasyTier` across Host and Controller, while preserving China default public nodes, side-by-side Android package IDs (`versionCode` 12), and `fengfansjtu/DD-Remote_EasyTier` in-app updates.
+
+## [0.5.1]
+
+- Added app clone and secondary-profile support: authorize and run app clones, work profiles, and private spaces independently with per-profile isolation for launch, input, audio, and privacy alerts (thanks to @dlushu in #41).
+- Redesigned Allowed Apps: replaced "Allow all apps" with an explicit allowlist (existing allow-all settings migrate automatically; new installs stay off by default), with top-bar Select all, profile tabs, and cross-profile search.
+- Virtual desktop and Task Manager now use corner icon badges to distinguish cloned, work, and private apps while keeping labels clean.
+
+When upgrading from 0.5.0, updating the Android host alone is enough—0.5.0 controllers remain compatible. The iPhone/iPad IPA requires self-signing. Self-signed Windows and macOS installers may trigger system warnings, and the macOS package is not notarized by Apple.
+
+## [0.5.0]
+
+- Added Remote Assist mode alongside virtual-screen Remote Control, supporting initiation from either side and one-time accountless invitations for helping on the phone's real screen.
+- Every assist session requires fresh on-device approval (zero frames beforehand) with view-only mode, instant pause, owner-touch priority, auto-end on lock, permission-free Dynamic Island and edge glow indicators, and separate assist logs.
+- Protects the host app during assist sessions, strictly isolates physical and virtual video streams, and immediately clears grants on screen lock or device revocation.
+- Refined UI and workflows across all platforms: added custom device nicknames, inline Control/Assist selection, a bottom-bar Home button, and unified visual styling.
+
+When upgrading from 0.4.2, update both the host and controller apps. The iPhone/iPad IPA requires self-signing. Self-signed Windows and macOS installers may trigger system warnings, and the macOS package is not notarized by Apple.
+
+## [0.4.2]
+
+- The controller now tries to switch back to a direct LAN connection when both devices rejoin the same Wi-Fi network. If a paired wireless debugging connection drops, the host tries to reconnect and tells you when to connect to Wi-Fi, turn on wireless debugging, or pair again.
+- Fixed taps and swipes failing on some Android devices when the physical screen was off. Fixed taps landing in the wrong place after the virtual screen changed size.
+- Improved keyboard restoration when a session ends or disconnects unexpectedly. After you switch back to the phone keyboard, remote taps and swipes no longer change your keyboard selection.
+- On devices with cloned apps or multiple users, DD-Remote launches apps in the host's Android profile. If an app fails to open, the controller explains why and refreshes the desktop state. If Android denies permission to create a virtual screen, DD-Remote explains the restriction and stops retrying.
+- Improved Windows controller startup compatibility and added error messages and a diagnostic log to help troubleshoot crashes during startup.
+
+When upgrading from 0.4.1, we recommend updating both the host and controller apps. The iPhone and iPad package requires self-signing. Windows and macOS may warn about or block self-signed installers. The macOS package is not notarized by Apple.
 
 ## [0.4.1]
 

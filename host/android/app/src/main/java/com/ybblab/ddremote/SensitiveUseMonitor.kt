@@ -29,21 +29,22 @@ class SensitiveUseMonitor(private val context: Context, private val log: Connect
         if (message.optString("type") != TYPE) return
         val kind = message.optString("kind").takeIf { it in KINDS } ?: return
         val packageName = message.optString("package").takeIf { PACKAGE_NAME.matches(it) } ?: return
+        val userId = message.optInt("user", hostUserId()).takeIf { it >= 0 } ?: return
         val active = message.optBoolean("active")
         synchronized(uses) {
-            val key = "$kind|$packageName"
+            val key = "$kind|$userId|$packageName"
             if (active) {
                 if (uses.containsKey(key)) return
                 val now = SystemClock.elapsedRealtime()
                 val viewers = RemoteService.viewers()
-                val label = label(packageName)
+                val label = label(packageName, userId)
                 val resumed = ended.remove(key)?.takeIf { now - it.second < RESUME_WINDOW_MS }?.first
                 val devices = (resumed?.devices.orEmpty() + viewers.map { it.name }).distinct()
                 log.append(ConnectionLog.Type.SENSITIVE_USE, JSONObject()
-                    .put("kind", kind).put("package", packageName).put("label", label).put("active", true)
+                    .put("kind", kind).put("package", packageName).put("user", userId).put("label", label).put("active", true)
                     .put("sessions", JSONArray(viewers.map { it.session }.distinct()))
                     .put("devices", JSONArray(viewers.map { it.name }.distinct())))
-                val id = SecurityAlerts.sensitiveUseStarted(context, kind, label, packageName, devices, resumed?.notificationId)
+                val id = SecurityAlerts.sensitiveUseStarted(context, kind, label, packageName, userId, devices, resumed?.notificationId)
                 uses[key] = Use(id, label, devices, resumed?.startedAt ?: now)
             } else {
                 val use = uses.remove(key) ?: return
@@ -52,7 +53,7 @@ class SensitiveUseMonitor(private val context: Context, private val log: Connect
                 ended[key] = use to now
                 val durationMs = (now - use.startedAt).coerceAtLeast(0L)
                 log.append(ConnectionLog.Type.SENSITIVE_USE, JSONObject()
-                    .put("kind", kind).put("package", packageName).put("label", use.label).put("active", false)
+                    .put("kind", kind).put("package", packageName).put("user", userId).put("label", use.label).put("active", false)
                     .put("durationMs", durationMs)
                     .put("sessions", JSONArray(RemoteService.viewers().map { it.session }.distinct())))
                 SecurityAlerts.sensitiveUseEnded(context, use.notificationId, kind, use.label, use.devices, durationMs)
@@ -70,10 +71,11 @@ class SensitiveUseMonitor(private val context: Context, private val log: Connect
         if (message.optString("type") != ACCESS_TYPE) return
         val kind = message.optString("kind").takeIf { it in ACCESS_KINDS } ?: return
         val packageName = message.optString("package").takeIf { PACKAGE_NAME.matches(it) } ?: return
+        val userId = message.optInt("user", hostUserId()).takeIf { it >= 0 } ?: return
         val count = message.optInt("count").takeIf { it > 0 } ?: return
         val viewers = RemoteService.viewers()
         log.append(ConnectionLog.Type.APP_ACCESS, JSONObject()
-            .put("kind", kind).put("package", packageName).put("label", label(packageName)).put("count", count)
+            .put("kind", kind).put("package", packageName).put("user", userId).put("label", label(packageName, userId)).put("count", count)
             .put("firstMs", message.optLong("firstMs")).put("lastMs", message.optLong("lastMs"))
             .put("sessions", JSONArray(viewers.map { it.session }.distinct()))
             .put("devices", JSONArray(viewers.map { it.name }.distinct())))
@@ -83,15 +85,31 @@ class SensitiveUseMonitor(private val context: Context, private val log: Connect
     fun endAll() {
         val open = synchronized(uses) { uses.keys.toList() }
         open.forEach { key ->
-            val (kind, packageName) = key.split('|', limit = 2)
-            onState(JSONObject().put("type", TYPE).put("kind", kind).put("package", packageName).put("active", false).toString())
+            val parts = key.split('|', limit = 3)
+            if (parts.size == 3) {
+                onState(JSONObject()
+                    .put("type", TYPE)
+                    .put("kind", parts[0])
+                    .put("user", parts[1].toIntOrNull() ?: hostUserId())
+                    .put("package", parts[2])
+                    .put("active", false)
+                    .toString())
+            }
         }
     }
 
-    private fun label(packageName: String): String = runCatching {
-        val pm = context.packageManager
-        pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0)).loadLabel(pm).toString()
-    }.getOrDefault(packageName).ifBlank { packageName }
+    private fun label(packageName: String, userId: Int): String {
+        val base = runCatching {
+            val pm = context.packageManager
+            pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0)).loadLabel(pm).toString()
+        }.getOrDefault(packageName).ifBlank { packageName }
+        if (userId == hostUserId()) return base
+        val snapshot = (context.applicationContext as? RemoteApp)?.bridge?.profileSnapshot()
+        val profile = snapshot?.profileOf(userId)
+        val suffix = if (profile != null) context.profileBadgeLabel(profile, snapshot.profiles)
+        else context.profileKindLabel(ProfileKind.CLONE)
+        return if (suffix.isEmpty()) base else "$base · $suffix"
+    }
 
     companion object {
         const val TYPE = "sensitive_use"

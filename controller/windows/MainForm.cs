@@ -25,7 +25,6 @@ namespace DDRemote;
 /// </summary>
 sealed class MainForm : Form
 {
-    public static readonly int ShowMessage = Native.RegisterWindowMessage("DDRemote.Controller.Show");
     const int PinCommand = 0x1000;
     static readonly Size PlainSize = new(460, 660);
     static readonly Size PlainMinimum = new(300, 380);
@@ -56,7 +55,8 @@ sealed class MainForm : Form
         prefs = Prefs.Load(prefsFile);
         strings = Strings.For(prefs.Language);
         Text = strings.AppName;
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        // Avoid asking the Windows shell to resolve and inspect the executable during startup.
+        Icon = new Icon(typeof(MainForm), "AppIcon.ico");
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = Scale(PlainSize);
         MinimumSize = SizeFromClientSize(Scale(PlainMinimum));
@@ -82,25 +82,30 @@ sealed class MainForm : Form
         var dataDir = string.IsNullOrWhiteSpace(envWebViewDir) ? webViewDir : envWebViewDir.Trim();
         try
         {
+            Program.StartupStage("webview_environment");
             Directory.CreateDirectory(dataDir);
             // WebView2 only ever loads the local core on 127.0.0.1; bypass system proxies/PAC so they cannot time out loopback.
             var envOptions = new CoreWebView2EnvironmentOptions("--no-proxy-server");
             var env = await CoreWebView2Environment.CreateAsync(null, dataDir, envOptions);
             if (quitting) return;
             dataDir = env.UserDataFolder;
+            Program.StartupStage("webview_control");
             await web.EnsureCoreWebView2Async(env);
             if (quitting) return;
+            Program.StartupStage("webview_settings");
             ConfigureWebView(web.CoreWebView2);
         }
         catch (Exception ex)
         {
             if (quitting) return;
+            Program.StartupFailure(ex);
             var message = ex is WebView2RuntimeNotFoundException ? strings.NoWebView : strings.WebViewFailed;
             MessageBox.Show(this, $"{message}\n\n{strings.WebViewDirectory}: {dataDir}\nHRESULT: 0x{ex.HResult:X8}\n{ex.Message}",
                 strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;
         }
+        Program.StartupStage("core");
         await RunCoreAsync();
     }
 
@@ -166,6 +171,7 @@ sealed class MainForm : Form
                             if (Uri.TryCreate(Str(ev, "url"), UriKind.Absolute, out var url) && url.Scheme == "http" && url.Host == "127.0.0.1")
                             {
                                 shellUrl = url;
+                                Program.StartupStage("shell");
                                 ShowShell();
                             }
                             break;
@@ -299,6 +305,8 @@ sealed class MainForm : Form
             case "pair":
             case "plain":
                 ReleaseShape();
+                // The local page has executed its script and reached the native bridge.
+                if (Str(m, "type") == "plain") Program.StartupStage("ready");
                 break;
             case "phones":
                 ShowShell();
@@ -446,7 +454,7 @@ sealed class MainForm : Form
             TogglePinned();
             return;
         }
-        if (m.Msg == ShowMessage)
+        if (m.Msg == Native.ShowMessage)
         {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Show();
@@ -637,7 +645,7 @@ sealed class MainForm : Form
 
     // ---- appearance: one light look on every platform, the design/ui.css canvas behind the pages
 
-    static readonly Color Canvas = Color.FromArgb(0xF5, 0xF6, 0xF8);
+    static readonly Color Canvas = Color.FromArgb(0xF2, 0xF2, 0xF7);
 
     // ---- language
 

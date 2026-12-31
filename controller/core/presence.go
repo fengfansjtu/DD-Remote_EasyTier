@@ -7,11 +7,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +43,29 @@ const (
 	presenceRejected
 	presenceUnpaired
 )
+
+type assistOffer struct {
+	ID          string `json:"id"`
+	PhoneName   string `json:"phoneName,omitempty"`
+	PhoneModel  string `json:"phoneModel,omitempty"`
+	Permission  string `json:"permission,omitempty"`
+	ExpiresInMs int64  `json:"expiresInMs,omitempty"`
+}
+
+func sameAssistOffer(a, b *assistOffer) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.ID == b.ID && a.Permission == b.Permission && a.PhoneName == b.PhoneName
+}
+
+type presenceOutcome struct {
+	result presenceResult
+	offer  *assistOffer
+}
 
 var errPresenceKey = errors.New("presence host key did not match")
 
@@ -74,6 +100,10 @@ func (h *hub) clearPresence(ips ...string) {
 			delete(h.presence, ip)
 			changed = true
 		}
+		if _, ok := h.assistOffers[ip]; ok {
+			delete(h.assistOffers, ip)
+			changed = true
+		}
 	}
 	if changed {
 		h.publishSnapshotLocked()
@@ -88,11 +118,11 @@ func (h *hub) wakePresence() {
 	}
 }
 
-func (h *hub) watchPresence(ctx context.Context, targets func() []string, check func(context.Context, string) presenceResult) {
+func (h *hub) watchPresence(ctx context.Context, targets func() []string, check func(context.Context, string) presenceOutcome) {
 	type probeDone struct {
-		ip     string
-		gen    uint64
-		result presenceResult
+		ip      string
+		gen     uint64
+		outcome presenceOutcome
 	}
 	done := make(chan probeDone, 64)
 	inFlight := make(map[string]bool)
@@ -109,9 +139,9 @@ func (h *hub) watchPresence(ctx context.Context, targets func() []string, check 
 			defer wg.Done()
 			probe, cancel := context.WithTimeout(ctx, presenceTimeout(ip))
 			defer cancel()
-			result := check(probe, ip)
+			outcome := check(probe, ip)
 			select {
-			case done <- probeDone{ip: ip, gen: gen, result: result}:
+			case done <- probeDone{ip: ip, gen: gen, outcome: outcome}:
 			case <-ctx.Done():
 			}
 		}()
@@ -131,6 +161,7 @@ func (h *hub) watchPresence(ctx context.Context, targets func() []string, check 
 		for ip, until := range h.presence {
 			if !now.Before(until) {
 				delete(h.presence, ip)
+				delete(h.assistOffers, ip)
 				changed = true
 			}
 		}
@@ -212,14 +243,26 @@ func (h *hub) watchPresence(ctx context.Context, targets func() []string, check 
 			h.presenceChecked[ev.ip] = true
 			// Publish each answer as it arrives. A timeout keeps the last confirmed lease; an identity
 			// or authorization rejection invalidates it immediately.
-			switch ev.result {
+			switch ev.outcome.result {
 			case presenceConfirmed:
 				now := time.Now()
 				checking = checking || !now.Before(h.presence[ev.ip])
 				h.presence[ev.ip] = now.Add(presenceLeaseFor(ev.ip))
+				if !sameAssistOffer(h.assistOffers[ev.ip], ev.outcome.offer) {
+					if ev.outcome.offer == nil {
+						delete(h.assistOffers, ev.ip)
+					} else {
+						h.assistOffers[ev.ip] = ev.outcome.offer
+					}
+					checking = true
+				}
 			case presenceRejected, presenceUnpaired:
 				if _, ok := h.presence[ev.ip]; ok {
 					delete(h.presence, ev.ip)
+					checking = true
+				}
+				if _, ok := h.assistOffers[ev.ip]; ok {
+					delete(h.assistOffers, ev.ip)
 					checking = true
 				}
 			}
@@ -307,45 +350,45 @@ func (ps *proxySet) tailcatSessionRecentlyActive(ip string) bool {
 	return active && ps.accountless.recentlyReceived(ip)
 }
 
-// Ask only previously paired hosts. The response carries no device metadata and renews no remote session.
-func (ps *proxySet) checkPresence(ctx context.Context, ip string) presenceResult {
+// Ask only previously paired hosts. The response carries no device metadata unless an explicit owner assist offer is pending.
+func (ps *proxySet) checkPresence(ctx context.Context, ip string) presenceOutcome {
 	pin := ps.pinFor(ip)
 	token := ps.tokens.get(pin)
 	if token == "" {
-		return presenceUnpaired
+		return presenceOutcome{result: presenceUnpaired}
 	}
 	// Avoid opening a fresh TLS handshake every 5s over a relayed Tailcat tunnel while an active session receives traffic.
 	if ps.tailcatSessionRecentlyActive(ip) {
-		return presenceConfirmed
+		return presenceOutcome{result: presenceConfirmed}
 	}
-	result := ps.awaitPresence(ctx, ip, pin, token)
+	outcome := ps.awaitPresence(ctx, ip, pin, token)
 	if ps.pinFor(ip) != pin || ps.tokens.get(pin) != token {
-		return presenceUnconfirmed
+		return presenceOutcome{result: presenceUnconfirmed}
 	}
-	return result
+	return outcome
 }
 
 // An unavailable route can fail immediately while the phone or the local network is still waking up.
 // Retry transient errors within the caller's deadline. An authorization or key failure is conclusive.
-func (ps *proxySet) awaitPresence(ctx context.Context, ip, pin, token string) presenceResult {
+func (ps *proxySet) awaitPresence(ctx context.Context, ip, pin, token string) presenceOutcome {
 	for ctx.Err() == nil {
-		if result := ps.probePresence(ctx, ip, pin, token); result != presenceUnconfirmed {
-			return result
+		if outcome := ps.probePresence(ctx, ip, pin, token); outcome.result != presenceUnconfirmed {
+			return outcome
 		}
 		sleepCtx(ctx, 750*time.Millisecond)
 	}
-	return presenceUnconfirmed
+	return presenceOutcome{result: presenceUnconfirmed}
 }
 
-func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) presenceResult {
+func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) presenceOutcome {
 	addr, target, err := phoneTarget(ip)
 	if err != nil {
-		return presenceRejected
+		return presenceOutcome{result: presenceRejected}
 	}
 	target.Path = "/api/presence"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return presenceRejected
+		return presenceOutcome{result: presenceRejected}
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	transport := &http.Transport{
@@ -371,16 +414,26 @@ func (ps *proxySet) probePresence(ctx context.Context, ip, pin, token string) pr
 	res, err := transport.RoundTrip(req)
 	if err != nil {
 		if errors.Is(err, errPresenceKey) {
-			return presenceRejected
+			return presenceOutcome{result: presenceRejected}
 		}
-		return presenceUnconfirmed
+		return presenceOutcome{result: presenceUnconfirmed}
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-		return presenceUnpaired
+		return presenceOutcome{result: presenceUnpaired}
 	}
 	if res.StatusCode == http.StatusNoContent {
-		return presenceConfirmed
+		return presenceOutcome{result: presenceConfirmed}
 	}
-	return presenceUnconfirmed
+	if res.StatusCode == http.StatusOK {
+		var body struct {
+			AssistOffer *assistOffer `json:"assistOffer"`
+		}
+		if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&body); err == nil &&
+			body.AssistOffer != nil && strings.TrimSpace(body.AssistOffer.ID) != "" {
+			return presenceOutcome{result: presenceConfirmed, offer: body.AssistOffer}
+		}
+		return presenceOutcome{result: presenceConfirmed}
+	}
+	return presenceOutcome{result: presenceUnconfirmed}
 }

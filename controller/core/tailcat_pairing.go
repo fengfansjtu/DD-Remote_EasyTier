@@ -49,6 +49,7 @@ type tailcatInvitation struct {
 	id        string
 	regionID  tailcfg.DERPRegionID
 	altRegion tailcfg.DERPRegionID
+	assist    bool
 }
 
 func parseTailcatRegionID(raw string) (tailcfg.DERPRegionID, bool) {
@@ -76,9 +77,14 @@ func parseTailcatInvitation(payload string) (tailcatInvitation, error) {
 		return tailcatInvitation{}, errInvalidTailcatInvitation
 	}
 	q, err := url.ParseQuery(u.RawQuery)
-	if err != nil || (len(q) != 4 && len(q) != 5) ||
+	if err != nil || len(q) < 4 || len(q) > 6 ||
 		len(q["v"]) != 1 || len(q["addr"]) != 1 || len(q["pin"]) != 1 || len(q["id"]) != 1 || q.Get("v") != "1" {
 		return tailcatInvitation{}, errInvalidTailcatInvitation
+	}
+	for k := range q {
+		if k != "v" && k != "addr" && k != "pin" && k != "id" && k != "alt" && k != "mode" {
+			return tailcatInvitation{}, errInvalidTailcatInvitation
+		}
 	}
 	pin, id := q.Get("pin"), q.Get("id")
 	idBytes, err := hex.DecodeString(id)
@@ -93,15 +99,22 @@ func parseTailcatInvitation(payload string) (tailcatInvitation, error) {
 		return tailcatInvitation{}, errInvalidTailcatInvitation
 	}
 	var altRegion tailcfg.DERPRegionID
-	if len(q) == 5 {
-		if len(q["alt"]) != 1 {
+	if vals, ok := q["alt"]; ok {
+		if len(vals) != 1 {
 			return tailcatInvitation{}, errInvalidTailcatInvitation
 		}
-		parsed, ok := parseTailcatRegionID(q.Get("alt"))
+		parsed, ok := parseTailcatRegionID(vals[0])
 		if !ok || parsed == info.RegionID {
 			return tailcatInvitation{}, errInvalidTailcatInvitation
 		}
 		altRegion = parsed
+	}
+	assist := false
+	if vals, ok := q["mode"]; ok {
+		if len(vals) != 1 || vals[0] != "assist" {
+			return tailcatInvitation{}, errInvalidTailcatInvitation
+		}
+		assist = true
 	}
 	return tailcatInvitation{
 		address:   address,
@@ -109,6 +122,7 @@ func parseTailcatInvitation(payload string) (tailcatInvitation, error) {
 		id:        id,
 		regionID:  info.RegionID,
 		altRegion: altRegion,
+		assist:    assist,
 	}, nil
 }
 
@@ -136,6 +150,9 @@ type tailcatPairingState struct {
 	Verification string               `json:"verification,omitempty"`
 	Phone        *phone               `json:"phone,omitempty"`
 	Stats        *tailcatPairingStats `json:"stats,omitempty"`
+	Assist       bool                 `json:"assist,omitempty"`
+	AssistGrant  string               `json:"assistGrant,omitempty"`
+	Permission   string               `json:"permission,omitempty"`
 }
 
 func (s tailcatPairingState) clone() tailcatPairingState {
@@ -287,6 +304,7 @@ func (ps *proxySet) startTailcatPairing(invite tailcatInvitation, device Device,
 		State:        "fetching_relays",
 		Verification: tailcatVerification(invite, identity.Public().String(), nonce),
 		Stats:        &tailcatPairingStats{},
+		Assist:       invite.assist,
 	}
 	ctx, cancel := context.WithDeadline(context.Background(), a.deadline)
 	p.cancel, p.state = cancel, state
@@ -298,7 +316,7 @@ func (ps *proxySet) startTailcatPairing(invite tailcatInvitation, device Device,
 }
 
 type tailcatPairingReply struct {
-	State, Token, Connection, PhoneName, PhoneModel string
+	State, Token, Connection, PhoneName, PhoneModel, Mode, AssistGrant, Permission string
 }
 
 type tailcatCandidate struct {
@@ -787,12 +805,27 @@ func (ps *proxySet) runTailcatPoll(
 				stats.TotalMs = time.Since(started).Milliseconds()
 				p.mu.Lock()
 				if p.state.ID == job && ctx.Err() == nil {
-					phone, err := ps.saveTailcatPairing(invite.pin, identity, reply)
-					if err != nil {
-						p.state.State = "failed"
+					if invite.assist && reply.Mode == "assist" && reply.AssistGrant != "" {
+						phone, err := ps.saveEphemeralAssist(invite.pin, identity, reply)
+						if err != nil {
+							p.state.State = "failed"
+						} else {
+							p.clearAttempt()
+							p.state.State, p.state.Phone = "assist_ready", &phone
+							p.state.Assist = true
+							p.state.AssistGrant = reply.AssistGrant
+							p.state.Permission = reply.Permission
+						}
+					} else if !invite.assist {
+						phone, err := ps.saveTailcatPairing(invite.pin, identity, reply)
+						if err != nil {
+							p.state.State = "failed"
+						} else {
+							p.clearAttempt()
+							p.state.State, p.state.Phone = "paired", &phone
+						}
 					} else {
-						p.clearAttempt()
-						p.state.State, p.state.Phone = "paired", &phone
+						p.state.State = "failed"
 					}
 					cp := *stats
 					p.state.Stats = &cp
@@ -840,5 +873,22 @@ func (ps *proxySet) saveTailcatPairing(pin string, identity key.NodePrivate, rep
 	}
 	ps.hub.rememberAccountless(p)
 	ps.hub.markPresent(p.IP)
+	return p, nil
+}
+
+// saveEphemeralAssist stores a one-time Remote Assist target strictly in memory (never written to disk).
+func (ps *proxySet) saveEphemeralAssist(pin string, identity key.NodePrivate, reply tailcatPairingReply) (phone, error) {
+	address := tailcat.Addr(reply.Connection)
+	info, err := tailcat.ParseAddr(address)
+	if err != nil || info.ServerPublic.IsZero() || info.ServerDiscoPublic.IsZero() || info.PresharedKey.IsZero() ||
+		len(info.Region) == 0 || len(reply.Token) < 32 || len(reply.Token) > 128 || len(reply.AssistGrant) < 32 {
+		return phone{}, errors.New("invalid assist receipt")
+	}
+	p := phone{
+		Name: "DD-Remote", IP: accountlessID(pin).String(), Route: "accountless", Online: true,
+		DisplayName: strings.TrimSpace(reply.PhoneName), Model: strings.TrimSpace(reply.PhoneModel),
+	}
+	ps.accountless.putEphemeral(p.IP, accountlessPeer{Phone: p, Addr: address, Key: identity})
+	ps.setEphemeralAssist(p.IP, pin, reply.Token)
 	return p, nil
 }

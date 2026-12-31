@@ -71,6 +71,34 @@
       <button id="lock-phones" class="btn-text auth-switch" type="button" hidden data-i18n="otherPhone">Switch Android device</button>
     </section>
 
+    <section id="assist-panel" class="auth" hidden aria-labelledby="assist-name">
+      <div class="auth-card assist-card">
+        <div class="auth-device" aria-hidden="true">
+          <span id="assist-art" class="device-art lg art-cobalt"></span>
+          <span class="auth-badge assist-badge"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z"/><path d="m9.5 12 1.8 1.8 3.5-3.6"/></svg></span>
+        </div>
+        <h1 id="assist-name" class="auth-name" data-i18n="thisPhoneTitle">This Android device</h1>
+        <div class="assist-status-row">
+          <span id="assist-spin" class="spinner" aria-hidden="true"></span>
+          <span id="assist-icon" class="tile warn assist-state-icon" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg></span>
+        </div>
+        <h2 id="assist-title" class="assist-title" data-i18n="assistWaitingTitle">Waiting for owner approval</h2>
+        <p id="assist-detail" class="auth-sub assist-detail" role="status" data-i18n="assistWaitingBody">A request has been sent to the Android device. Screen sharing begins only after the owner allows it.</p>
+        <div id="assist-perm-wrap" class="assist-perm-wrap" hidden>
+          <span class="cell-label" data-i18n="assistPermissionLabel">Requested permission</span>
+          <div id="assist-perm-seg" class="seg" role="radiogroup" aria-label="Permission" data-aria="assistPermissionLabel">
+            <button type="button" data-v="control" aria-checked="true" data-i18n="assistAllowControl">Allow control</button>
+            <button type="button" data-v="view_only" aria-checked="false" data-i18n="assistViewOnly">View only</button>
+          </div>
+        </div>
+        <div class="assist-actions">
+          <button id="assist-retry" class="btn primary auth-btn" type="button" hidden data-i18n="assistRequestAgain">Request assist again</button>
+          <button id="assist-cancel" class="btn secondary auth-btn" type="button" data-i18n="assistCancel">Cancel request</button>
+        </div>
+      </div>
+      <button id="assist-phones" class="btn-text auth-switch" type="button" hidden data-i18n="deviceHome">Back to device list</button>
+    </section>
+
     <section id="workspace" class="workspace" hidden>
       <div class="session-chrome" aria-hidden="true">
         <div id="session-edge-top" class="session-edge top"></div>
@@ -103,6 +131,10 @@
           <textarea id="ime-input" class="ime-input" rows="1" aria-label="Remote screen input" data-aria="screenInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
           <div id="edge-l" class="edge-hint left" aria-hidden="true">‹</div>
           <div id="edge-r" class="edge-hint right" aria-hidden="true">›</div>
+          <div id="assist-pill" class="assist-pill" hidden role="status" aria-live="polite">
+            <span id="assist-pill-dot" class="assist-pill-dot" aria-hidden="true"></span>
+            <span id="assist-pill-text"></span>
+          </div>
           <div id="link" class="link" role="status" aria-live="polite">
             <span id="link-spin" class="spinner" aria-hidden="true"></span>
             <span id="link-icon" class="tile warn link-icon" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg></span>
@@ -142,9 +174,10 @@
           </button>
         </div>
         <div id="nav-right" class="nav-side right">
+          <button id="assist-end-btn" class="assist-end-btn" type="button" hidden data-i18n="assistEndBtn">End assist</button>
           <div class="nav-tools" role="group">
-            <button id="nav-lock" class="tool small" type="button" hidden data-tip="lockScreen">
-              <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg>
+            <button id="nav-home" class="tool small" type="button" hidden data-tip="controllerHome">
+              <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.5 20.5v-6a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6"/></svg>
             </button>
             <button id="settings-btn" class="tool small" type="button" data-tip="settings" aria-expanded="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.7 2.5-2 .9-2.4-.9-2 3.4 1.8 1.8v2.6L2.9 15l2 3.4 2.4-.9 2 .9.7 2.6h4l.7-2.6 2-.9 2.4.9 2-3.4-1.8-1.7v-2.6l1.8-1.8-2-3.4-2.4.9-2-.9L14 3z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -226,6 +259,11 @@
               <button id="quick-setting" class="row no-tile" type="button" role="switch" aria-checked="false" hidden>
                 <span class="text"><span class="t-body" data-i18n="quickTitle">Device authentication</span></span>
                 <span class="value" id="quick-state"></span>
+              </button>
+              <button id="settings-lock" class="row" type="button" hidden>
+                <span class="tile"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg></span>
+                <span class="text"><span class="t-body" data-i18n="lockScreen">Lock</span></span>
+                <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
               </button>
               <button id="all-phones-row" class="row conn-all" type="button" hidden>
                 <span class="tile"><svg viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/></svg></span>

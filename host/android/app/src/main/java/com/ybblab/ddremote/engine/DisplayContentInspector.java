@@ -16,6 +16,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
@@ -29,17 +30,74 @@ final class DisplayContentInspector {
 
     private DisplayContentInspector() {}
 
+    /** Identifies a package running in a specific Android profile. */
+    static final class AppUser {
+        final String packageName;
+        final int userId;
+
+        AppUser(String packageName, int userId) {
+            this.packageName = packageName;
+            this.userId = userId;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof AppUser)) return false;
+            AppUser that = (AppUser) other;
+            return userId == that.userId && Objects.equals(packageName, that.packageName);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(packageName, userId);
+        }
+    }
+
+    /** The visible foreground component on the virtual display together with its Android profile ID. */
+    static final class Foreground {
+        final ComponentName component;
+        final int userId;
+
+        Foreground(ComponentName component, int userId) {
+            this.component = component;
+            this.userId = userId;
+        }
+    }
+
+    /** Secondary profiles whose apps are currently present in the owner's explicit allowlist. */
+    private static volatile Set<Integer> allowedProfiles = Set.of();
+
+    static void setAllowedProfiles(Set<Integer> users) {
+        allowedProfiles = users == null ? Set.of() : Set.copyOf(users);
+    }
+
+    static boolean isAllowedProfile(int user, int engineUser) {
+        return user >= 0 && (user == engineUser || allowedProfiles.contains(user));
+    }
+
+    /** Extracts the Android userId from a Linux UID without requiring Android framework stubs in unit tests. */
+    static int userIdOfUid(int uid) {
+        return uid < 0 ? -1 : uid / ProfileLaunch.PER_USER_RANGE;
+    }
+
+    /** Explicit allowlist matching: host profile uses "pkg", secondary profiles use "pkg@u<id>". */
+    static boolean appPolicyAllows(String packageName, int user, int engineUser, Set<String> allowedKeys) {
+        if (packageName == null || user < 0 || allowedKeys == null || allowedKeys.isEmpty()) return false;
+        return allowedKeys.contains(ProfileLaunch.policyKey(packageName, user, engineUser));
+    }
+
     // EngineMain verifies the installed host UID in this same user before accepting commands.
     static int engineUserId() throws ReflectiveOperationException {
         return (int) UserHandle.class.getMethod("getIdentifier").invoke(Process.myUserHandle());
     }
 
     /** A mirrored app in another profile can have exactly the same package AND activity name. */
-    static boolean belongsToUser(int expected, int rootUser, int[] taskIds, int[] taskUsers) {
-        if (expected < 0 || rootUser != expected) return false;
+    static boolean belongsToUser(int expectedEngineUser, int rootUser, int[] taskIds, int[] taskUsers) {
+        if (expectedEngineUser < 0 || !isAllowedProfile(rootUser, expectedEngineUser)) return false;
         if (taskIds == null || taskIds.length == 0) return true;
         if (taskUsers == null || taskUsers.length != taskIds.length) return false;
-        for (int user : taskUsers) if (user != expected) return false;
+        for (int user : taskUsers) if (user != rootUser) return false;
         return true;
     }
 
@@ -54,21 +112,33 @@ final class DisplayContentInspector {
         return uid >= Process.FIRST_APPLICATION_UID && Process.myUserHandle().equals(UserHandle.getUserHandleForUid(uid));
     }
 
+    static boolean isAllowedProfileUid(int uid) {
+        if (uid < Process.FIRST_APPLICATION_UID) return false;
+        try {
+            return isAllowedProfile(userIdOfUid(uid), engineUserId());
+        } catch (ReflectiveOperationException error) {
+            return isEngineUserUid(uid);
+        }
+    }
+
     enum AudioTask { VIRTUAL, AMBIGUOUS, OTHER_USER }
 
-    static AudioTask audioTask(int user, int display, int taskUser, int taskDisplay,
+    static AudioTask audioTask(int engineUser, int display, int taskUser, int taskDisplay,
                                String base, String top, String origin, String entry) {
         // A clone in another profile plays under a different UID. An unknown user is not safe to ignore.
-        if (user >= 0 && taskUser >= 0 && taskUser != user) return AudioTask.OTHER_USER;
-        if (user >= 0 && taskUser == user && taskDisplay == display && base != null && base.equals(top)
+        if (engineUser >= 0 && taskUser >= 0 && !isAllowedProfile(taskUser, engineUser)) return AudioTask.OTHER_USER;
+        if (engineUser >= 0 && isAllowedProfile(taskUser, engineUser) && taskDisplay == display && base != null && base.equals(top)
                 && (origin == null || origin.equals(base)) && (entry == null || entry.equals(base))) {
             return AudioTask.VIRTUAL;
         }
         return AudioTask.AMBIGUOUS;
     }
 
-    /** Package ownership must be unambiguous because an audio mix routes the whole UID. */
-    static Set<String> audioPackages(ActivityManager manager, int displayId, Set<String> allowed, String homePackage) {
+    /**
+     * Package + profile ownership must be unambiguous per UID because an audio mix routes the whole UID.
+     * Two instances of the same package in different profiles have distinct UIDs and are tracked separately.
+     */
+    static Set<AppUser> audioTargets(ActivityManager manager, int displayId, Set<String> allowed, String homePackage) {
         if (manager == null || displayId <= Display.DEFAULT_DISPLAY || allowed.isEmpty()) return Set.of();
         try {
             List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(MAX_AUDIO_TASKS);
@@ -76,24 +146,28 @@ final class DisplayContentInspector {
             var displayField = TaskInfo.class.getField("displayId");
             var userField = TaskInfo.class.getField("userId");
             int engineUser = engineUserId();
-            Set<String> virtual = new HashSet<>();
-            Set<String> ambiguous = new HashSet<>();
+            Set<AppUser> virtual = new HashSet<>();
+            Set<AppUser> ambiguous = new HashSet<>();
             for (ActivityManager.RunningTaskInfo task : tasks) {
                 if (!task.isRunning) continue;
                 String base = packageName(task.baseActivity);
                 String top = packageName(task.topActivity);
                 String origin = packageName(task.origActivity);
                 String entry = packageName(task.baseIntent == null ? null : task.baseIntent.getComponent());
-                AudioTask scope = audioTask(engineUser, displayId, userField.getInt(task), displayField.getInt(task),
+                int taskUser = userField.getInt(task);
+                AudioTask scope = audioTask(engineUser, displayId, taskUser, displayField.getInt(task),
                         base, top, origin, entry);
                 if (scope == AudioTask.OTHER_USER) continue;
                 if (scope == AudioTask.VIRTUAL) {
-                    if (allowed.contains(base) && !homePackage.equals(base)) virtual.add(base);
+                    if (appPolicyAllows(base, taskUser, engineUser, allowed)
+                            && !(taskUser == engineUser && homePackage.equals(base))) {
+                        virtual.add(new AppUser(base, taskUser));
+                    }
                 } else {
-                    ambiguous.add(base);
-                    ambiguous.add(top);
-                    ambiguous.add(origin);
-                    ambiguous.add(entry);
+                    if (base != null) ambiguous.add(new AppUser(base, taskUser));
+                    if (top != null) ambiguous.add(new AppUser(top, taskUser));
+                    if (origin != null) ambiguous.add(new AppUser(origin, taskUser));
+                    if (entry != null) ambiguous.add(new AppUser(entry, taskUser));
                 }
             }
             virtual.removeAll(ambiguous);
@@ -109,27 +183,36 @@ final class DisplayContentInspector {
 
     static JSONArray virtualTasks(int displayId, ComponentName home) throws ReflectiveOperationException, JSONException {
         JSONArray result = new JSONArray();
+        int engineUser = engineUserId();
         for (Task task : tasksOnDisplay(displayId)) {
-            if (!home.equals(task.component)) {
-                result.put(new JSONObject().put("id", task.id).put("component", task.component.flattenToString())
+            if (!(task.user == engineUser && home.equals(task.component))) {
+                result.put(new JSONObject()
+                        .put("id", task.id)
+                        .put("component", task.component.flattenToString())
+                        .put("user", task.user)
                         .put("active", task.visible));
             }
         }
         return result;
     }
 
-    static boolean closeVirtualTask(int displayId, int taskId, ComponentName component, ComponentName home)
+    static boolean closeVirtualTask(int displayId, int taskId, ComponentName component, int user, ComponentName home)
             throws ReflectiveOperationException {
-        if (component == null || home.equals(component) || displayId <= Display.DEFAULT_DISPLAY) return false;
-        boolean matches = tasksOnDisplay(displayId).stream().anyMatch(task -> task.id == taskId && component.equals(task.component));
+        int engineUser = engineUserId();
+        if (component == null || (user == engineUser && home.equals(component)) || displayId <= Display.DEFAULT_DISPLAY || user < 0) {
+            return false;
+        }
+        boolean matches = tasksOnDisplay(displayId).stream()
+                .anyMatch(task -> task.id == taskId && task.user == user && component.equals(task.component));
         if (!matches) return false;
         Method remove = Class.forName("android.app.IActivityTaskManager").getMethod("removeTask", int.class);
         boolean removed = Boolean.TRUE.equals(remove.invoke(taskManager(), taskId));
         if (!removed) return false;
         String pkg = component.getPackageName();
-        if (shouldForceStopPackage(pkg, home.getPackageName(), hasOtherTaskForPackageOnDisplay(displayId, pkg, taskId),
-                hasVisibleTaskOnDefaultDisplay(pkg))) {
-            forceStopPackage(pkg);
+        if (shouldForceStopPackage(pkg, home.getPackageName(),
+                hasOtherTaskForPackageOnDisplay(displayId, pkg, taskId, user),
+                hasVisibleTaskOnDefaultDisplay(pkg, user))) {
+            forceStopPackage(pkg, user);
         }
         return true;
     }
@@ -147,17 +230,19 @@ final class DisplayContentInspector {
                 && !hasVisibleTaskOnDefaultDisplay;
     }
 
-    private static boolean hasOtherTaskForPackageOnDisplay(int displayId, String packageName, int excludeTaskId) {
+    private static boolean hasOtherTaskForPackageOnDisplay(int displayId, String packageName, int excludeTaskId, int user) {
         try {
             for (Task task : tasksOnDisplay(displayId)) {
-                if (task.id != excludeTaskId && packageName.equals(task.component.getPackageName())) return true;
+                if (task.user == user && task.id != excludeTaskId && packageName.equals(task.component.getPackageName())) {
+                    return true;
+                }
             }
         } catch (Throwable ignored) {
         }
         return false;
     }
 
-    private static boolean hasVisibleTaskOnDefaultDisplay(String packageName) {
+    private static boolean hasVisibleTaskOnDefaultDisplay(String packageName, int user) {
         try {
             List<?> roots = rootTasks(Display.DEFAULT_DISPLAY);
             if (roots == null) return false;
@@ -166,6 +251,7 @@ final class DisplayContentInspector {
                 Class<?> type = root.getClass();
                 if (type.getField("displayId").getInt(root) != Display.DEFAULT_DISPLAY) continue;
                 if (!type.getField("visible").getBoolean(root)) continue;
+                if (user >= 0 && type.getField("userId").getInt(root) != user) continue;
                 ComponentName base = (ComponentName) type.getField("baseActivity").get(root);
                 ComponentName top = (ComponentName) type.getField("topActivity").get(root);
                 if (packageName.equals(packageName(base)) || packageName.equals(packageName(top))) {
@@ -177,9 +263,8 @@ final class DisplayContentInspector {
         return false;
     }
 
-    private static void forceStopPackage(String packageName) {
+    private static void forceStopPackage(String packageName, int userId) {
         try {
-            int userId = engineUserId();
             Object am = ActivityManager.class.getMethod("getService").invoke(null);
             if (am != null) {
                 am.getClass().getMethod("forceStopPackage", String.class, int.class).invoke(am, packageName, userId);
@@ -190,7 +275,7 @@ final class DisplayContentInspector {
         }
         try {
             java.lang.Process process = new ProcessBuilder("/system/bin/am", "force-stop",
-                    "--user", String.valueOf(engineUserId()), packageName)
+                    "--user", String.valueOf(userId), packageName)
                     .redirectErrorStream(true)
                     .start();
             if (!process.waitFor(3, TimeUnit.SECONDS)) {
@@ -202,10 +287,14 @@ final class DisplayContentInspector {
     }
 
     /** Brings a task already on the virtual display back to the front, as a phone's recents screen does. */
-    static boolean openVirtualTask(int displayId, int taskId, ComponentName component, ComponentName home)
+    static boolean openVirtualTask(int displayId, int taskId, ComponentName component, int user, ComponentName home)
             throws ReflectiveOperationException {
-        if (component == null || home.equals(component) || displayId <= Display.DEFAULT_DISPLAY) return false;
-        boolean matches = tasksOnDisplay(displayId).stream().anyMatch(task -> task.id == taskId && component.equals(task.component));
+        int engineUser = engineUserId();
+        if (component == null || (user == engineUser && home.equals(component)) || displayId <= Display.DEFAULT_DISPLAY || user < 0) {
+            return false;
+        }
+        boolean matches = tasksOnDisplay(displayId).stream()
+                .anyMatch(task -> task.id == taskId && task.user == user && component.equals(task.component));
         if (!matches) return false;
         Object manager = taskManager();
         for (Method method : Class.forName("android.app.IActivityTaskManager").getMethods()) {
@@ -220,21 +309,22 @@ final class DisplayContentInspector {
         return false;
     }
 
-    /** Finds a root task belonging to [packageName] on [displayId], or -1 if none exists. */
-    static int findRootTaskForPackage(int displayId, String packageName) {
-        if (packageName == null || packageName.isEmpty() || displayId < Display.DEFAULT_DISPLAY) return -1;
+    /** Finds a root task belonging to ([packageName], [userId]) on [displayId], or -1 if none exists. */
+    static int findRootTaskForPackage(int displayId, String packageName, int userId) {
+        if (packageName == null || packageName.isEmpty() || displayId < Display.DEFAULT_DISPLAY || userId < 0) return -1;
         try {
             for (Task task : tasksOnDisplay(displayId)) {
-                if (packageName.equals(task.component.getPackageName())) {
+                if (task.user == userId && packageName.equals(task.component.getPackageName())) {
                     return task.id;
                 }
             }
             // Fallback: inspect topActivity of root tasks in case baseIntent has no explicit component.
-            int user = engineUserId();
+            int engineUser = engineUserId();
             for (Object root : rootTasks(displayId)) {
-                if (root == null || !belongsToUser(root, user)) continue;
+                if (root == null || !belongsToUser(root, engineUser)) continue;
                 Class<?> type = root.getClass();
                 if (type.getField("displayId").getInt(root) != displayId) continue;
+                if (type.getField("userId").getInt(root) != userId) continue;
                 Object top = type.getField("topActivity").get(root);
                 if (top instanceof ComponentName && packageName.equals(((ComponentName) top).getPackageName())) {
                     return type.getField("taskId").getInt(root);
@@ -252,24 +342,26 @@ final class DisplayContentInspector {
         return allowedForeground(displayId, packages, home, systemDialogPackage) != null;
     }
 
-    static ComponentName allowedForeground(int displayId, Set<String> packages, ComponentName home, String systemDialogPackage) {
+    static Foreground allowedForeground(int displayId, Set<String> packages, ComponentName home, String systemDialogPackage) {
         if (displayId <= Display.DEFAULT_DISPLAY) return null;
         try {
             List<?> roots = rootTasks(displayId);
             if (roots == null) return null;
-            int user = engineUserId();
+            int engineUser = engineUserId();
             boolean hasAllowedNonDialogTask = false;
             for (Object root : roots) {
                 if (root == null) continue;
                 Class<?> type = root.getClass();
                 if (type.getField("displayId").getInt(root) != displayId) return null;
                 ComponentName base = (ComponentName) type.getField("baseActivity").get(root);
-                if (isAllowedActivity(base, packages, home) && !home.equals(base) && belongsToUser(root, user)) {
+                int rootUser = type.getField("userId").getInt(root);
+                boolean isHome = rootUser == engineUser && home.equals(base);
+                if (isAllowedActivity(base, packages, home, rootUser, engineUser) && !isHome && belongsToUser(root, engineUser)) {
                     hasAllowedNonDialogTask = true;
                     break;
                 }
             }
-            ComponentName foreground = null;
+            Foreground foreground = null;
             for (Object root : roots) {
                 if (root == null) continue;
                 Class<?> type = root.getClass();
@@ -280,16 +372,17 @@ final class DisplayContentInspector {
                 int count = activities(root);
                 int[] children = (int[]) type.getField("childTaskIds").get(root);
                 String[] childNames = childTaskNames(type, root);
+                int rootUser = type.getField("userId").getInt(root);
                 RootTaskDecision decision = evaluateVisibleRootTask(
                         packageName(base), className(base),
                         packageName(top), className(top),
-                        count, children, childNames, packages,
+                        count, children, childNames, packages, rootUser, engineUser,
                         home.getPackageName(), home.getClassName(),
                         systemDialogPackage, hasAllowedNonDialogTask);
                 if (decision == RootTaskDecision.DENY) return null;
                 if (decision == RootTaskDecision.SKIP) continue;
-                if (!belongsToUser(root, user)) return null;
-                if (foreground == null) foreground = top;
+                if (!belongsToUser(root, engineUser)) return null;
+                if (foreground == null && top != null) foreground = new Foreground(top, rootUser);
             }
             return foreground;
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -319,6 +412,8 @@ final class DisplayContentInspector {
             int[] childTaskIds,
             String[] childTaskNames,
             Set<String> packages,
+            int user,
+            int engineUser,
             String homePackage,
             String homeClass,
             String systemDialogPackage,
@@ -340,7 +435,7 @@ final class DisplayContentInspector {
                 String childPkg = slash > 0 ? childName.substring(0, slash) : childName;
                 String childCls = slash > 0 && slash + 1 < childName.length() ? childName.substring(slash + 1) : null;
                 if (childCls != null && childCls.startsWith(".")) childCls = childPkg + childCls;
-                boolean childAllowed = isAllowedActivity(childPkg, childCls, packages, homePackage, homeClass);
+                boolean childAllowed = isAllowedActivity(childPkg, childCls, packages, homePackage, homeClass, user, engineUser);
                 boolean childSystemDialog = hasAllowedNonDialogTask
                         && systemDialogPackage != null && !systemDialogPackage.isEmpty()
                         && systemDialogPackage.equals(childPkg);
@@ -349,8 +444,8 @@ final class DisplayContentInspector {
                 }
             }
         }
-        boolean baseAllowed = isAllowedActivity(basePackage, baseClass, packages, homePackage, homeClass);
-        boolean topAllowed = isAllowedActivity(topPackage, topClass, packages, homePackage, homeClass);
+        boolean baseAllowed = isAllowedActivity(basePackage, baseClass, packages, homePackage, homeClass, user, engineUser);
+        boolean topAllowed = isAllowedActivity(topPackage, topClass, packages, homePackage, homeClass, user, engineUser);
         if (baseAllowed && topAllowed) {
             return RootTaskDecision.ALLOW;
         }
@@ -371,23 +466,26 @@ final class DisplayContentInspector {
         return childTaskIds.length == 1 && childTaskIds[0] > 0 ? childTaskIds[0] : -1;
     }
 
-    private static boolean isAllowedActivity(ComponentName component, Set<String> packages, ComponentName home) {
-        return component != null && (component.equals(home) || packages.contains(component.getPackageName()));
+    private static boolean isAllowedActivity(
+            ComponentName component, Set<String> packages, ComponentName home, int user, int engineUser) {
+        if (component == null) return false;
+        if (user == engineUser && component.equals(home)) return true;
+        return appPolicyAllows(component.getPackageName(), user, engineUser, packages);
     }
 
     private static boolean isAllowedActivity(
-            String pkg, String cls, Set<String> packages, String homePackage, String homeClass) {
+            String pkg, String cls, Set<String> packages, String homePackage, String homeClass, int user, int engineUser) {
         if (pkg == null) return false;
-        if (pkg.equals(homePackage) && cls != null && cls.equals(homeClass)) return true;
-        return packages.contains(pkg);
+        if (user == engineUser && pkg.equals(homePackage) && cls != null && cls.equals(homeClass)) return true;
+        return appPolicyAllows(pkg, user, engineUser, packages);
     }
 
     private static List<Task> tasksOnDisplay(int displayId) throws ReflectiveOperationException {
         List<Task> result = new ArrayList<>();
         if (displayId <= Display.DEFAULT_DISPLAY) return result;
-        int user = engineUserId();
+        int engineUser = engineUserId();
         for (Object root : rootTasks(displayId)) {
-            if (root == null || !belongsToUser(root, user)) continue;
+            if (root == null || !belongsToUser(root, engineUser)) continue;
             Class<?> type = root.getClass();
             if (type.getField("displayId").getInt(root) != displayId) continue;
             int rootId = type.getField("taskId").getInt(root);
@@ -397,7 +495,10 @@ final class DisplayContentInspector {
             Intent intent = (Intent) type.getField("baseIntent").get(root);
             ComponentName component = intent == null ? null : intent.getComponent();
             if (component == null) component = (ComponentName) type.getField("baseActivity").get(root);
-            if (component != null) result.add(new Task(taskId, component, type.getField("visible").getBoolean(root)));
+            if (component != null) {
+                result.add(new Task(taskId, component, type.getField("userId").getInt(root),
+                        type.getField("visible").getBoolean(root)));
+            }
         }
         return result;
     }
@@ -405,11 +506,13 @@ final class DisplayContentInspector {
     private static final class Task {
         final int id;
         final ComponentName component;
+        final int user;
         final boolean visible;
 
-        Task(int id, ComponentName component, boolean visible) {
+        Task(int id, ComponentName component, int user, boolean visible) {
             this.id = id;
             this.component = component;
+            this.user = user;
             this.visible = visible;
         }
     }
@@ -418,6 +521,7 @@ final class DisplayContentInspector {
         final boolean querySucceeded;
         final int activityCount;
         final String topComponent;
+        final int topUserId;
         final String topPackage;
         final String defaultTopComponent;
         final String defaultTopPackage;
@@ -428,9 +532,20 @@ final class DisplayContentInspector {
                 String topComponent,
                 String defaultTopComponent
         ) {
+            this(querySucceeded, activityCount, topComponent, 0, defaultTopComponent);
+        }
+
+        Snapshot(
+                boolean querySucceeded,
+                int activityCount,
+                String topComponent,
+                int topUserId,
+                String defaultTopComponent
+        ) {
             this.querySucceeded = querySucceeded;
             this.activityCount = activityCount;
             this.topComponent = topComponent;
+            this.topUserId = topUserId;
             this.topPackage = packageOf(topComponent);
             this.defaultTopComponent = defaultTopComponent;
             this.defaultTopPackage = packageOf(defaultTopComponent);
@@ -447,20 +562,29 @@ final class DisplayContentInspector {
 
     static Snapshot inspect(int virtualDisplayId) {
         if (virtualDisplayId <= Display.DEFAULT_DISPLAY) {
-            return new Snapshot(false, 0, null, null);
+            return new Snapshot(false, 0, null, 0, null);
         }
         try {
             List<?> virtualTasks = rootTasks(virtualDisplayId);
             int count = activityCount(virtualTasks, virtualDisplayId);
             String top = topComponent(virtualTasks);
+            int topUser = topUserId(virtualTasks);
             String defaultTop = null;
             try {
                 defaultTop = topComponent(rootTasks(Display.DEFAULT_DISPLAY));
             } catch (Throwable ignored) {
             }
-            return new Snapshot(true, count, top, defaultTop);
+            return new Snapshot(true, count, top, topUser, defaultTop);
         } catch (Throwable error) {
-            return new Snapshot(false, 0, null, null);
+            return new Snapshot(false, 0, null, 0, null);
+        }
+    }
+
+    static String defaultTopComponent() {
+        try {
+            return topComponent(rootTasks(Display.DEFAULT_DISPLAY));
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -510,6 +634,22 @@ final class DisplayContentInspector {
             }
         }
         return null;
+    }
+
+    private static int topUserId(List<?> rootTasks) throws ReflectiveOperationException {
+        if (rootTasks == null) {
+            return 0;
+        }
+        for (Object root : rootTasks) {
+            if (root == null || !root.getClass().getField("visible").getBoolean(root)) {
+                continue;
+            }
+            Object component = root.getClass().getField("topActivity").get(root);
+            if (component != null) {
+                return root.getClass().getField("userId").getInt(root);
+            }
+        }
+        return 0;
     }
 
     private static int activities(Object task) throws ReflectiveOperationException {

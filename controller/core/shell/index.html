@@ -36,24 +36,34 @@
           <p id="empty-body" class="empty-body" data-t="emptyBody">Install DD-Remote on your Android device and turn on Remote, then add it here.</p>
         </div>
         <div id="phones-card" class="card">
-          <div id="hero-card" class="hero-card" hidden>
-            <div class="hero-stage">
-              <div id="hero-art" class="hero-art" aria-hidden="true"></div>
-              <h2 id="hero-title" class="hero-title"></h2>
-              <p class="hero-status"><i id="hero-dot" class="hero-dot" aria-hidden="true"></i><span id="hero-status"></span></p>
-            </div>
-            <button id="hero-go" class="btn primary hero-go" type="button" hidden>Connect</button>
-          </div>
           <div id="phone-list" hidden></div>
           <div id="discovered-phones" class="device-discovery" hidden>
             <h3 id="discovered-heading" class="g-title" data-t="discoveredTitle">Discovered Android devices</h3>
             <div id="discovered-list"></div>
           </div>
         </div>
-        <button id="add-device" class="add-device" type="button" aria-controls="add-device-page">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <span data-t="addDevice">Add device</span>
-        </button>
+        <div class="home-footer-actions card">
+          <button id="add-device" class="row home-action-row" type="button" aria-controls="add-device-page">
+            <span class="tile home-action-tile" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span class="text">
+              <span class="t-body" data-t="addDevice">Add device</span>
+              <span class="t-small" data-t="addDeviceHint">Pair over Wi-Fi, Tailcat, Tailscale or EasyTier</span>
+            </span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <button id="accept-assist-invite" class="row home-action-row" type="button" aria-controls="add-device-page">
+            <span class="tile home-action-tile" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8M12 17v4m5-13 5-5m-5 0h5v5"/></svg>
+            </span>
+            <span class="text">
+              <span class="t-body" data-t="acceptAssistInvite">Accept assist invite</span>
+              <span class="t-small" data-t="acceptAssistHint">Join with a one-time assist invitation</span>
+            </span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+        </div>
       </section>
       <p id="phones-error" class="g-foot error" role="alert"></p>
     </div>
@@ -313,6 +323,8 @@
     </div>
   </dialog>
 
+  <div id="assist-offers" class="assist-offers" hidden></div>
+
   <aside id="prefs" class="prefs-sheet readable-ui settings-layout" hidden aria-labelledby="prefs-title">
     <header class="settings-nav">
       <button id="prefs-back" class="btn-text nav-back" type="button" hidden>
@@ -349,7 +361,7 @@
         <h3 class="g-title" data-t="groupGeneral">General</h3>
         <div class="card">
           <button id="open-language" class="row" type="button">
-            <span class="tile"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a14 14 0 0 0 0 18 14 14 0 0 0 0-18M3 12h18"/></svg></span>
+            <span class="tile"><svg viewBox="0 0 24 24"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1m14 20-5-10-5 10m2-4h6"/></svg></span>
             <span class="text"><span class="t-body" data-t="language">Language</span></span>
             <span id="pref-language-val" class="value"></span>
             <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
@@ -367,12 +379,18 @@
 
     <div id="prefs-language" class="prefs-body" hidden>
       <section class="pgroup">
+        <div class="g-title-row">
+          <h3 class="g-title" data-t="language">Language</h3>
+          <button class="info-tip-btn" type="button" data-tip-target="lang-tip" aria-expanded="false" aria-label="Details">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          </button>
+        </div>
+        <p id="lang-tip" class="info-tip-panel" data-t="langFoot" hidden>Syncs across the menu bar, device list, and remote screen controls.</p>
         <div id="pref-lang" class="card choices" role="radiogroup" aria-label="Language" data-t-aria="language">
           <button type="button" class="row no-tile" data-v="" role="radio"><span class="text"><span class="t-body" data-t="auto">Follow system</span></span><span class="check" aria-hidden="true"></span></button>
           <button type="button" class="row no-tile" data-v="zh-CN" role="radio"><span class="text"><span class="t-body">简体中文</span></span><span class="check" aria-hidden="true"></span></button>
           <button type="button" class="row no-tile" data-v="en" role="radio"><span class="text"><span class="t-body">English</span></span><span class="check" aria-hidden="true"></span></button>
         </div>
-        <p class="g-foot" data-t="langFoot">Syncs across the menu bar, device list, and remote screen controls.</p>
       </section>
     </div>
 
@@ -457,33 +475,33 @@
 
     <div id="prefs-security" class="prefs-body" hidden>
       <section class="pgroup">
-        <h3 class="g-title" data-t="secPostureTitle">Client security</h3>
-        <div class="info-panel">
-          <div class="info-item">
+        <div class="g-title-row">
+          <h3 class="g-title"><span data-t="secPinsTitle">Trusted Android devices</span><span id="pins-count" class="aside"></span></h3>
+          <button id="sec-info-toggle" class="info-tip-btn" type="button" data-tip-target="sec-posture-tip" aria-expanded="false" aria-label="Security details" data-t-aria="secPostureTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          </button>
+        </div>
+        <div id="sec-posture-tip" class="info-tip-card" hidden>
+          <div class="info-tip-item">
             <span class="info-label" data-t="secTransportLabel">Transport</span>
             <span class="info-value" data-t="secTransportVal">Encrypted local, Tailcat, Tailscale and EasyTier connections</span>
             <span class="info-hint" data-t="secTransportHint">A reachable local network takes priority. Away from it, use Tailcat, Tailscale or your own EasyTier network.</span>
           </div>
-          <div class="info-item">
-            <span class="info-label" data-t="secPinLabel">Identity pinning</span>
-            <span class="info-value" data-t="secPinVal">Per-device TLS public key binding</span>
-            <span class="info-hint" data-t="secPinHint">Each Android device's public key is pinned on first connection and bound into pairing. Unexpected key changes are blocked before sending data.</span>
+          <div class="info-tip-item">
+            <span class="info-label" data-t="secPinLabel">Identity check</span>
+            <span class="info-value" data-t="secPinVal">A verification code for each Android device</span>
+            <span class="info-hint" data-t="secPinHint">Unexpected key changes are blocked before sending data.</span>
           </div>
-          <div class="info-item">
+          <div class="info-tip-item">
             <span class="info-label" data-t="secStorageLabel">Local credentials</span>
-            <span class="info-value" data-t="secStorageVal">Owner-only local directory (0600)</span>
-            <span class="info-hint" data-t="secStorageHint">Pairing tokens and keys stay on this computer only and are wiped automatically when you sign out of Tailscale.</span>
+            <span class="info-value" data-t="secStorageVal">Encrypted on this device</span>
+            <span class="info-hint" data-t="secPinsFoot">Removing trust clears the saved verification code and pairing token for that Android device.</span>
           </div>
         </div>
-      </section>
-
-      <section class="pgroup">
-        <h3 class="g-title"><span data-t="secPinsTitle">Trusted Android device keys</span><span id="pins-count" class="aside"></span></h3>
-        <div id="pins-list" class="card"></div>
+        <div id="pins-list" class="trust-device-list"></div>
         <div id="pins-empty" class="card pad-steps" hidden>
-          <p class="t-small" data-t="secPinsEmpty">No Android device keys pinned yet. Keys are recorded automatically the first time you connect.</p>
+          <p class="t-small" data-t="secPinsEmpty">No trusted Android devices yet. A device is listed here after you check its verification code and trust it.</p>
         </div>
-        <p class="g-foot" data-t="secPinsFoot">Removing trust clears both the pinned key and saved pairing token for that Android device.</p>
       </section>
     </div>
 

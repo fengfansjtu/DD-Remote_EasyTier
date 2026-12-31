@@ -73,7 +73,7 @@ internal fun UpdateRows(updates: HostUpdates) {
         SettingDivider()
         ListRow(
             title = stringResource(R.string.update_auto),
-            leading = { IconTile(RemoteIcons.Bolt) },
+            leading = { IconTile(RemoteIcons.Download) },
             onClick = { updates.setAuto(!auto) },
         ) { RemoteSwitch(auto, onCheckedChange = updates::setAuto) }
     }

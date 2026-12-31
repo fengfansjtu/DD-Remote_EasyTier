@@ -42,4 +42,13 @@ final class PlatformCompat {
     static int virtualDeviceDisplayFlags(int sdk) {
         return virtualDisplayFlags(sdk) & ~OWN_DISPLAY_GROUP;
     }
+
+    /**
+     * Flags for mirroring the physical default display during owner-approved Remote Assist.
+     * Deliberately omits VIRTUAL_DISPLAY_FLAG_SECURE so Android's FLAG_SECURE windows
+     * (banking, passwords, DRM, and our own consent dialog) remain protected.
+     */
+    static int physicalMirrorFlags() {
+        return DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
+    }
 }

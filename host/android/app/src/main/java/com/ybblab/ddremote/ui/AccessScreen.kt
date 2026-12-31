@@ -267,7 +267,7 @@ fun AccessContent(
                         }
                         if (inSetup && m == AccessMethod.WIRELESS) {
                             SetupOption(accessName(m), stringResource(R.string.ui_setup_wireless_hint),
-                                RemoteIcons.Network, onClick = choose, status = stringResource(R.string.setup_recommended))
+                                RemoteIcons.Wifi, onClick = choose, status = stringResource(R.string.setup_recommended))
                         } else {
                             MethodRow(
                                 method = m,
@@ -289,7 +289,7 @@ fun AccessContent(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (inSetup) SetupIcon(RemoteIcons.Sliders)
+                            if (inSetup) SetupIcon(RemoteIcons.MoreHorizontal)
                             else Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                                 Icon(RemoteIcons.MoreHorizontal, null, Modifier.size(14.dp), tint = Ink.tertiary)
                             }

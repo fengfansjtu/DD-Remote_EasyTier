@@ -82,7 +82,7 @@ static const Strings *strings_for(const char *lang) {
 static void use_light_appearance(void) {
   g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", FALSE, NULL);
   GdkRGBA canvas;
-  gdk_rgba_parse(&canvas, "#F5F6F8");
+  gdk_rgba_parse(&canvas, "#F2F2F7");
   webkit_web_view_set_background_color(A.web, &canvas);
 }
 

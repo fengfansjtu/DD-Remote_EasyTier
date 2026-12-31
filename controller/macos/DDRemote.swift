@@ -69,9 +69,9 @@ private struct Strings {
     }
 }
 
-/// Matches the design/ui.css canvas (#F5F6F8) so the transparent titlebar blends seamlessly. DD-Remote has one
+/// Matches the design/ui.css canvas (#F2F2F7) so the transparent titlebar blends seamlessly. DD-Remote has one
 /// light appearance on every platform.
-private let canvasColor = NSColor(srgbRed: 0xF5 / 255.0, green: 0xF6 / 255.0, blue: 0xF8 / 255.0, alpha: 1)
+private let canvasColor = NSColor(srgbRed: 0xF2 / 255.0, green: 0xF2 / 255.0, blue: 0xF7 / 255.0, alpha: 1)
 
 /// Sculpted native capsule pin toggle for the macOS titlebar, visually aligned with design/ui.css tokens:
 /// quiet frosted pill when unpinned, crisp tinted focus capsule when pinned, reactive to hover and press.

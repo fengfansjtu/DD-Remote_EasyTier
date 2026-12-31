@@ -640,7 +640,7 @@ class MainActivity : AppCompatActivity() {
     // canvas (design/ui.css) and the system bars show dark icons over it.
 
     private fun useLightAppearance() {
-        val canvas = Color.rgb(0xF5, 0xF6, 0xF8)
+        val canvas = Color.rgb(0xF2, 0xF2, 0xF7)
         window.decorView.setBackgroundColor(canvas)
         if (::web.isInitialized) web.setBackgroundColor(canvas)
         WindowCompat.getInsetsController(window, window.decorView).apply {

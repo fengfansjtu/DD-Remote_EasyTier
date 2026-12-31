@@ -68,6 +68,8 @@ class VirtualHomeActivity : Activity() {
     private data class AppEntry(
         val label: String,
         val component: ComponentName,
+        val userId: Int,
+        val profileLabel: String,
         val icon: Drawable?,
     )
 
@@ -255,35 +257,65 @@ class VirtualHomeActivity : Activity() {
 
     private fun loadEntries(): List<AppEntry> {
         val pm = packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val entries = pm.queryIntentActivities(intent, 0)
+        val hostUser = hostUserId()
+        val entries = pm.hostLauncherActivities()
             .filter {
                 it.activityInfo.packageName != packageName &&
-                    app.appPolicy.isPackageAllowed(it.activityInfo.packageName)
+                    app.appPolicy.isAppAllowed(it.activityInfo.packageName, hostUser)
             }
             .map {
                 AppEntry(
                     label = it.loadLabel(pm).toString(),
                     component = ComponentName(it.activityInfo.packageName, it.activityInfo.name),
+                    userId = hostUser,
+                    profileLabel = "",
                     icon = runCatching { it.loadIcon(pm) }.getOrNull(),
                 )
             }
-            .distinctBy { it.component.flattenToString() }
-            .sortedWith(compareBy(java.text.Collator.getInstance()) { it.label })
             .toMutableList()
 
-        if (app.appPolicy.isPackageAllowed(packageName)) {
+        val snapshot = app.bridge.profileSnapshot()
+        snapshot.apps.forEach { secondary ->
+            if (secondary.packageName == packageName ||
+                !app.appPolicy.isAppAllowed(secondary.packageName, secondary.userId)
+            ) return@forEach
+            val component = ComponentName.unflattenFromString(secondary.component) ?: return@forEach
+            val profile = snapshot.profileOf(secondary.userId)
+            val kind = profile?.kind ?: ProfileKind.CLONE
+            val label = runCatching { pm.getApplicationInfo(secondary.packageName, 0).loadLabel(pm).toString() }
+                .getOrDefault(secondary.packageName)
+            val baseIcon = runCatching { pm.getApplicationIcon(secondary.packageName) }.getOrNull()
+            entries.add(
+                AppEntry(
+                    label = label,
+                    component = component,
+                    userId = secondary.userId,
+                    profileLabel = profileBadgeLabel(profile, snapshot.profiles),
+                    icon = badgedProfileDrawable(baseIcon, kind, dp(52).coerceAtLeast(96)),
+                ),
+            )
+        }
+
+        if (app.appPolicy.isAppAllowed(packageName, hostUser)) {
             selfTestComponent()?.let { component ->
                 entries.add(
                     AppEntry(
                         label = getString(R.string.self_test),
                         component = component,
+                        userId = hostUser,
+                        profileLabel = "",
                         icon = runCatching { pm.getApplicationIcon(packageName) }.getOrNull(),
                     ),
                 )
             }
         }
+        val collator = java.text.Collator.getInstance()
         return entries
+            .distinctBy { "${it.component.flattenToString()}@${it.userId}" }
+            .sortedWith(Comparator { a, b ->
+                val cmp = collator.compare(a.label, b.label)
+                if (cmp != 0) cmp else a.userId.compareTo(b.userId)
+            })
     }
 
     private fun showEntries(loaded: List<AppEntry>) {
@@ -295,7 +327,11 @@ class VirtualHomeActivity : Activity() {
     private fun showFiltered() {
         val query = search.text.toString().trim()
         val shown = if (query.isEmpty()) entries
-            else entries.filter { it.label.contains(query, ignoreCase = true) || it.component.packageName.contains(query, ignoreCase = true) }
+            else entries.filter {
+                it.label.contains(query, ignoreCase = true) ||
+                    it.component.packageName.contains(query, ignoreCase = true) ||
+                    it.profileLabel.contains(query, ignoreCase = true)
+            }
         emptyView.visibility = if (shown.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
         emptyView.setText(if (entries.isEmpty()) R.string.virtual_home_empty else R.string.virtual_home_no_match)
         pager.setItems(shown.map(::cell), columns())
@@ -307,7 +343,7 @@ class VirtualHomeActivity : Activity() {
         setPadding(dp(2), dp(8), dp(2), 0)
         isClickable = true
         isFocusable = true
-        setOnClickListener { launchOnCurrentDisplay(entry.component) }
+        setOnClickListener { launchOnCurrentDisplay(entry.component, entry.userId) }
         // A press shrinks the icon slightly, as on a phone's launcher.
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -359,7 +395,7 @@ class VirtualHomeActivity : Activity() {
             // Enter opens the only match, as a launcher's search does.
             setOnEditorActionListener { _, _, _ ->
                 val query = text.toString().trim()
-                entries.filter { it.label.contains(query, ignoreCase = true) }.singleOrNull()?.let { launchOnCurrentDisplay(it.component) }
+                entries.filter { it.label.contains(query, ignoreCase = true) }.singleOrNull()?.let { launchOnCurrentDisplay(it.component, it.userId) }
                 true
             }
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
@@ -394,8 +430,8 @@ class VirtualHomeActivity : Activity() {
         }
     }
 
-    private fun launchOnCurrentDisplay(component: ComponentName) {
-        if (!app.appPolicy.isPackageAllowed(component.packageName)) return
+    private fun launchOnCurrentDisplay(component: ComponentName, userId: Int) {
+        if (!app.appPolicy.isAppAllowed(component.packageName, userId)) return
         // Do not retry a rejected engine launch with an unscoped intent. The profile and target
         // display must be verified by the same engine that enforces the application policy.
         fun failed() {
@@ -405,6 +441,7 @@ class VirtualHomeActivity : Activity() {
         val command = org.json.JSONObject()
             .put("op", "launch")
             .put("component", component.flattenToString())
+            .put("user", userId)
         runCatching {
             loader.execute {
                 val ok = runCatching { app.bridge.call(command).json.optBoolean("ok") }.getOrDefault(false)

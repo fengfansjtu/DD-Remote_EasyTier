@@ -36,7 +36,7 @@ const (
 	routeRequestTimeout  = routeProbeTimeout + routeFallbackTimeout + routeConfirmDelay + routeConfirmTimeout + 500*time.Millisecond
 )
 
-func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) {
+func (ps *proxySet) reroute(ctx context.Context, address string, lanOnly bool) (string, bool) {
 	anchor, err := netip.ParseAddr(address)
 	if err != nil || ps.hub == nil {
 		return "", false
@@ -45,19 +45,27 @@ func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) 
 	ps.mu.Lock()
 	p := ps.byIP[anchor]
 	ps.mu.Unlock()
-	if p == nil || expected == "" || !p.routeMu.TryLock() {
+	if p == nil || expected == "" {
 		return "", false
 	}
-	defer p.routeMu.Unlock()
+	// A speculative LAN search must not hold the recovery lock while it waits
+	// for a sleeping phone. Take it only to commit, after verifying the route.
+	if !lanOnly {
+		if !p.routeMu.TryLock() {
+			return "", false
+		}
+		defer p.routeMu.Unlock()
+	}
 	p.mu.Lock()
 	previous := p.target
 	current := previous.Hostname()
-	p.mu.Unlock()
-	p.mu.Lock()
 	active := p.active > 0
 	p.mu.Unlock()
-	target := ps.findRouteWithMode(ctx, anchor, current, expected, false, active)
-	if target == nil {
+	if lanOnly && (!active || ps.hub.localRoute(mustParseAddr(current))) {
+		return current, false
+	}
+	target := ps.findRouteWithMode(ctx, anchor, current, expected, routeSearch{active: active, lanOnly: lanOnly})
+	if target == nil && !lanOnly {
 		if alt := ps.findPinnedFallback(ctx, anchor, current, expected, active); alt != nil {
 			target = alt
 		} else if accountlessPrefix.Contains(anchor) {
@@ -96,6 +104,18 @@ func (ps *proxySet) reroute(ctx context.Context, address string) (string, bool) 
 			if (leavingLAN && reachable) || (!leavingLAN && !reachable) {
 				return current, false
 			}
+		}
+	}
+	if lanOnly {
+		if !p.routeMu.TryLock() {
+			return "", false
+		}
+		defer p.routeMu.Unlock()
+		p.mu.Lock()
+		stillActive := p.active > 0
+		p.mu.Unlock()
+		if ctx.Err() != nil || !stillActive || ps.pinFor(address) != expected || !ps.hub.localRoute(mustParseAddr(target.Hostname())) {
+			return "", false
 		}
 	}
 	return ps.setRoute(anchor, p, previous, target)
@@ -315,10 +335,15 @@ func mustParseAddr(s string) netip.Addr {
 
 // A viewer is opened only after a reachable endpoint has proved the phone's identity.
 func (ps *proxySet) findRoute(ctx context.Context, anchor netip.Addr, current, expected string, connecting bool) *url.URL {
-	return ps.findRouteWithMode(ctx, anchor, current, expected, connecting, false)
+	return ps.findRouteWithMode(ctx, anchor, current, expected, routeSearch{connecting: connecting})
 }
 
-func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, current, expected string, connecting, active bool) *url.URL {
+type routeSearch struct {
+	connecting, active, lanOnly bool
+}
+
+func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, current, expected string, mode routeSearch) *url.URL {
+	connecting, active := mode.connecting, mode.active
 	var cancel context.CancelFunc
 	if connecting {
 		ctx, cancel = context.WithCancel(ctx)
@@ -331,6 +356,13 @@ func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, cu
 	for _, entry := range ps.allPins() {
 		pins[entry.IP] = entry.Pin
 	}
+	ps.mu.Lock()
+	for ip, pin := range ps.ephemeralPins {
+		if _, exists := pins[ip]; !exists {
+			pins[ip] = pin
+		}
+	}
+	ps.mu.Unlock()
 
 	ps.hub.mu.Lock()
 	phones := ps.hub.phonesLocked()
@@ -434,7 +466,9 @@ func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, cu
 		if !phone.Online && phone.Route != "accountless" && !keepActiveCurrent && (!connecting || pins[phone.IP] != expected) {
 			continue
 		}
-		if !connecting && (accountlessPrefix.Contains(anchor) || ps.hub.easyTierRoute(anchor)) && phone.Route != "lan" {
+		// An upgrade races LAN candidates only, so the current remote endpoint
+		// cannot cut their wake-up budget short via the initial dial's grace timer.
+		if (mode.lanOnly || (!connecting && (accountlessPrefix.Contains(anchor) || ps.hub.easyTierRoute(anchor)))) && phone.Route != "lan" {
 			continue
 		}
 		if known := pins[phone.IP]; known != "" && known != expected {
@@ -475,11 +509,11 @@ func (ps *proxySet) findRouteWithMode(ctx context.Context, anchor netip.Addr, cu
 		defer pcancel()
 		if token != "" {
 			answer := ps.awaitPresence(pctx, ip, expected, token)
-			if answer == presenceConfirmed && ctx.Err() == nil && ps.pinFor(ip) == expected && ps.tokens.get(expected) == token {
+			if answer.result == presenceConfirmed && ctx.Err() == nil && ps.pinFor(ip) == expected && ps.tokens.get(expected) == token {
 				ps.hub.markPresent(ip)
 			}
 			// A host with the right key can also answer that it needs to pair again.
-			return answer == presenceConfirmed || answer == presenceUnpaired
+			return answer.result == presenceConfirmed || answer.result == presenceUnpaired
 		}
 		pin, err := ps.probeKey(pctx, ip)
 		return err == nil && pin == expected

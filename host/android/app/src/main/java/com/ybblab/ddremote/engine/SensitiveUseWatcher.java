@@ -23,7 +23,7 @@ import java.util.function.IntSupplier;
  */
 final class SensitiveUseWatcher {
     interface Listener {
-        void onUse(String kind, String packageName, boolean active);
+        void onUse(String kind, String packageName, int userId, boolean active);
     }
 
     static final String CAMERA = "camera";
@@ -78,18 +78,19 @@ final class SensitiveUseWatcher {
     }
 
     private void onOpActiveChanged(String op, int uid, String packageName, boolean nowActive) {
-        if (packageName == null || uid == ownerUid || !DisplayContentInspector.isEngineUserUid(uid)) {
+        if (packageName == null || uid == ownerUid || !DisplayContentInspector.isAllowedProfileUid(uid)) {
             return;
         }
+        int userId = DisplayContentInspector.userIdOfUid(uid);
         String kind = kindOf(op);
         if (kind == null) return;
         String key = kind + "|" + uid + "|" + packageName;
         Integer count = active.get(key);
         if (nowActive) {
             if (count == null) {
-                if (!onVirtualDisplay(packageName)) return;
+                if (!onVirtualDisplay(packageName, userId)) return;
                 active.put(key, 1);
-                listener.onUse(kind, packageName, true);
+                listener.onUse(kind, packageName, userId, true);
             } else {
                 active.put(key, count + 1);
             }
@@ -98,14 +99,14 @@ final class SensitiveUseWatcher {
                 active.put(key, count - 1);
             } else {
                 active.remove(key);
-                listener.onUse(kind, packageName, false);
+                listener.onUse(kind, packageName, userId, false);
             }
         }
     }
 
-    private boolean onVirtualDisplay(String packageName) {
+    private boolean onVirtualDisplay(String packageName, int userId) {
         int id = displayId.getAsInt();
-        return id > Display.DEFAULT_DISPLAY && DisplayContentInspector.findRootTaskForPackage(id, packageName) >= 0;
+        return id > Display.DEFAULT_DISPLAY && DisplayContentInspector.findRootTaskForPackage(id, packageName, userId) >= 0;
     }
 
     private static String kindOf(String op) {

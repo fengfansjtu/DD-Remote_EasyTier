@@ -63,11 +63,19 @@ import kotlinx.coroutines.withContext
 
 private const val SETUP_STEPS = 5
 
+/**
+ * Step 3 (access password) is mandatory when the device has a system screen lock.
+ * If the phone has no system screen lock, setup skips password creation and enforces it
+ * before the first remote connection or pairing.
+ */
+internal fun shouldSkipSetupPassword(deviceSecure: Boolean, passwordSet: Boolean): Boolean =
+    !deviceSecure && !passwordSet
+
 internal val SETUP_PADDING = 24.dp
-internal val SETUP_TOP_PADDING = 22.dp
-internal val SETUP_BUTTON_HEIGHT = 44.dp
-internal val SETUP_LABEL_SIZE = 14.sp
-internal val SETUP_BODY_SIZE = 13.sp
+internal val SETUP_TOP_PADDING = 28.dp
+internal val SETUP_BUTTON_HEIGHT = 48.dp
+internal val SETUP_LABEL_SIZE = 14.5.sp
+internal val SETUP_BODY_SIZE = 13.5.sp
 
 /** Keep navigation, progress and the content grid aligned throughout onboarding. */
 @Composable
@@ -502,6 +510,13 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
     var ready by remember { mutableStateOf(NotificationGate.ready(context)) }
     var asked by rememberSaveable { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ready = NotificationGate.ready(context) }
+    // Real-time monitoring so disabling/enabling notification permission or channels reflects immediately.
+    LaunchedEffect(Unit) {
+        while (true) {
+            ready = NotificationGate.ready(context)
+            kotlinx.coroutines.delay(1_000L)
+        }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         asked = true
         ready = NotificationGate.ready(context)
@@ -510,6 +525,7 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
         onBack = onBack,
         step = 4,
         bottomBar = {
+            // Mandatory requirement: never allow skipping notification permission during onboarding.
             SetupBottomBar(
                 primaryText = stringResource(
                     when {
@@ -525,8 +541,6 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
                         else -> runCatching { context.startActivity(NotificationGate.settingsIntent(context)) }
                     }
                 },
-                secondaryText = if (!ready) stringResource(R.string.ui_setup_notifications_later) else null,
-                onSecondary = if (!ready) onNext else null,
             )
         },
     ) { padding ->
@@ -537,20 +551,19 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
                 .padding(horizontal = SETUP_PADDING, vertical = SETUP_TOP_PADDING),
         ) {
             StepHeader(stringResource(R.string.ui_setup_notifications_title), stringResource(R.string.ui_setup_notifications_desc))
-            Card(contentPadding = PaddingValues(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            Card(contentPadding = PaddingValues(18.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     SetupIcon(RemoteIcons.Notifications)
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(stringResource(R.string.ui_setup_notification_preview), fontSize = SETUP_LABEL_SIZE,
-                            fontWeight = FontWeight.Medium, color = Ink.primary)
-                        Text(stringResource(R.string.ui_setup_notifications_r1_desc), fontSize = 12.sp, color = Ink.secondary)
-                        Text(stringResource(R.string.ui_stop_remote), fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium, color = Ink.primary, modifier = Modifier.padding(top = 6.dp))
+                            fontWeight = FontWeight.SemiBold, color = Ink.primary)
+                        Text(stringResource(R.string.ui_setup_notifications_r1_desc), fontSize = 12.5.sp, color = Ink.secondary)
                     }
+                    StateDot(if (ready) Ink.live else StatusWarning, size = 8.dp)
                 }
             }
-            if (!ready) SetupFooter(stringResource(R.string.ui_setup_notifications_requirement))
-            Spacer(Modifier.height(24.dp))
+            if (!ready) SetupFooter(stringResource(R.string.ui_setup_notifications_requirement), warning = true)
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
@@ -610,8 +623,7 @@ fun ReadyScreen(onBack: () -> Unit, onOpenApps: () -> Unit, onDone: () -> Unit) 
 
 @Composable
 internal fun appsScope(app: RemoteApp): String =
-    if (app.appPolicy.allowsAll()) stringResource(R.string.ui_apps_all_count)
-    else app.appPolicy.allowedPackages().size.let {
+    app.appPolicy.allowedAppKeys().size.let {
         if (it == 0) stringResource(R.string.ui_apps_none) else pluralStringResource(R.plurals.ui_apps_count, it, it)
     }
 

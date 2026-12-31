@@ -9,12 +9,12 @@ import androidx.compose.ui.unit.dp
 
 /** Corner radius scale aligned with design/ui.css. Pills use CircleShape. */
 internal object AppShapes {
-    /** A card's corner, for cards built from list rows that round only their ends. */
+    /** A card's corner, aligned with Apple iOS inset-grouped containers. */
     val CardRadius = 14.dp
     /** Thumbnails, badges and other small surfaces. */
-    val Small = RoundedCornerShape(7.dp)
+    val Small = RoundedCornerShape(8.dp)
     /** Icon tiles, text fields, chips and controls nested inside cards. */
-    val Control = RoundedCornerShape(9.dp)
+    val Control = RoundedCornerShape(10.dp)
     /** Cards, panels, dialogs and grouped lists. */
     val Card = RoundedCornerShape(CardRadius)
     /** Full-width primary actions and prominent buttons. */

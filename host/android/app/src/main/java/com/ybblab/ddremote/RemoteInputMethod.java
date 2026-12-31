@@ -80,7 +80,7 @@ public final class RemoteInputMethod extends InputMethodService {
     }
 
     interface ShowListener {
-        void onShow(int displayId, String packageName);
+        void onShow(int displayId, int uid, String packageName);
     }
 
     static void addShowListener(ShowListener listener) {
@@ -130,7 +130,7 @@ public final class RemoteInputMethod extends InputMethodService {
     }
 
     private static void requestKeyboard(Target current) {
-        for (ShowListener listener : showListeners) listener.onShow(current.displayId, current.packageName);
+        for (ShowListener listener : showListeners) listener.onShow(current.displayId, current.uid, current.packageName);
     }
 
     @Override

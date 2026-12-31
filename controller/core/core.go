@@ -130,6 +130,7 @@ type hub struct {
 	easytierState      map[string]string // EasyTier's own state, next to the tailnet's.
 	easytierPhones     []phone
 	presence           map[string]time.Time
+	assistOffers       map[string]*assistOffer
 	presenceChecking   map[string]bool
 	presenceChecked    map[string]bool
 	presenceGeneration uint64
@@ -146,7 +147,8 @@ func newHub(version string) *hub {
 		version: version, state: map[string]string{"state": "starting"}, phones: []phone{},
 		lan: map[string]lanDevice{}, accountless: map[string]phone{}, clients: map[chan []byte]struct{}{},
 		easytierState: map[string]string{"state": "unconfigured"}, easytierPhones: []phone{},
-		presence: map[string]time.Time{}, presenceChecking: map[string]bool{}, presenceChecked: map[string]bool{},
+		presence: map[string]time.Time{}, assistOffers: map[string]*assistOffer{},
+		presenceChecking: map[string]bool{}, presenceChecked: map[string]bool{},
 		presenceWake:  make(chan struct{}, 1),
 		tailnetChecks: make(chan chan bool), tailnetDone: make(chan struct{}),
 	}
@@ -217,6 +219,10 @@ func (h *hub) snapshotLocked() []byte {
 		p.Discoverable = p.Route != "accountless" && p.Online
 		p.Online = now.Before(h.presence[p.IP])
 		p.Checking = !p.Online && h.presenceChecking[p.IP]
+		if offer := h.assistOffers[p.IP]; p.Online && offer != nil {
+			cp := *offer
+			p.AssistOffer = &cp
+		}
 	}
 	for ip := range h.presenceChecking {
 		if !listed[ip] {
@@ -1229,22 +1235,43 @@ func shellHandler(h *hub, key, shellHost, shellOrigin string, proxies *proxySet,
 			http.Error(w, "post only", http.StatusMethodNotAllowed)
 			return
 		}
-		var body struct{ IP string }
+		var body struct {
+			IP      string
+			LANOnly bool
+		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&body); err != nil {
 			http.Error(w, "invalid device", http.StatusBadRequest)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), routeRequestTimeout)
 		defer cancel()
-		endpoint, changed := proxies.reroute(ctx, body.IP)
+		endpoint, changed := proxies.reroute(ctx, body.IP, body.LANOnly)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"endpoint": endpoint, "changed": changed})
+	})
+	api("/api/assist/ephemeral/clear", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "post only", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct{ IP string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&body); err != nil {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		proxies.clearEphemeralAssist(strings.TrimSpace(body.IP))
+		w.WriteHeader(http.StatusNoContent)
 	})
 	api("/api/token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
 		case http.MethodGet:
-			pin := proxies.tokenIdentity(r.URL.Query().Get("ip"))
+			ip := r.URL.Query().Get("ip")
+			if epToken := proxies.ephemeralTokenFor(ip); epToken != "" {
+				json.NewEncoder(w).Encode(map[string]any{"token": epToken, "ephemeral": true})
+				return
+			}
+			pin := proxies.tokenIdentity(ip)
 			token := proxies.tokens.get(pin)
 			json.NewEncoder(w).Encode(map[string]any{"token": token, "quickScope": quickScope(pin, token)})
 		case http.MethodPost:
@@ -1363,8 +1390,9 @@ type phone struct {
 	TailnetPeer  bool   `json:"tailnetPeer,omitempty"`
 	Route        string `json:"route,omitempty"`
 	TailcatPath  string `json:"tailcatPath,omitempty"`
-	DisplayName  string `json:"displayName,omitempty"`
-	Model        string `json:"model,omitempty"`
+	DisplayName  string       `json:"displayName,omitempty"`
+	Model        string       `json:"model,omitempty"`
+	AssistOffer  *assistOffer `json:"assistOffer,omitempty"`
 }
 
 func tailnetRoute(peer *ipnstate.PeerStatus) string {
@@ -1714,9 +1742,11 @@ type proxySet struct {
 	easytier       *easyTierNode
 	derpCache      *derpMapCache
 	tailcatPairing tailcatPairing
-	closed         bool
-	pins           map[string]string    // Immutable between writes, accessed under mu.
-	lastUsed       map[string]time.Time // Most recent successful route selection per IP, accessed under mu.
+	closed          bool
+	pins            map[string]string    // Immutable between writes, accessed under mu.
+	ephemeralPins   map[string]string    // Memory-only pins for one-time Remote Assist guests, under mu.
+	ephemeralTokens map[string]string    // Memory-only tokens for one-time Remote Assist guests, under mu.
+	lastUsed        map[string]time.Time // Most recent successful route selection per IP, accessed under mu.
 	ports          map[string]int       // Retains each page's browser storage, accessed under mu.
 	selected       netip.Addr        // The last tunnel opened by the controller window.
 }
@@ -1944,7 +1974,11 @@ func (ps *proxySet) selectProxy(addr netip.Addr, p *proxy) {
 }
 
 // Reuse the phone's browser origin when available, and let the OS assign new ports.
-func (ps *proxySet) listen(ip string) (net.Listener, error) {
+// Ephemeral assist sessions bind an unpersisted loopback port so they leave no trace in ports.json.
+func (ps *proxySet) listen(ip string, ephemeral bool) (net.Listener, error) {
+	if ephemeral {
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
 	file := filepath.Join(ps.dir, "ports.json")
 	if ps.ports == nil {
 		ps.ports = map[string]int{}
@@ -2013,6 +2047,11 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	expected := ps.pinsLocked()[ip]
+	ephemeral := false
+	if expected == "" && ps.ephemeralPins != nil {
+		expected = ps.ephemeralPins[ip]
+		ephemeral = expected != ""
+	}
 	if ps.closed || expected == "" {
 		return 0, "", errors.New("device proxy is unavailable")
 	}
@@ -2021,7 +2060,7 @@ func (ps *proxySet) open(ip, name string) (int, string, error) {
 		p.probePath(ps, false)
 		return p.port, p.issueAuthCode(), nil
 	}
-	ln, err := ps.listen(ip)
+	ln, err := ps.listen(ip, ephemeral)
 	if err != nil {
 		return 0, "", err
 	}
@@ -2312,6 +2351,61 @@ func (ps *proxySet) writeToken(ip, expected, token string) error {
 	return nil
 }
 
+func (ps *proxySet) setEphemeralAssist(ip, pin, token string) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.ephemeralPins == nil {
+		ps.ephemeralPins = map[string]string{}
+	}
+	if ps.ephemeralTokens == nil {
+		ps.ephemeralTokens = map[string]string{}
+	}
+	ps.ephemeralPins[ip] = pin
+	ps.ephemeralTokens[ip] = token
+}
+
+func (ps *proxySet) ephemeralTokenFor(ip string) string {
+	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil {
+		return ""
+	}
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	return ps.ephemeralTokens[addr.String()]
+}
+
+func (ps *proxySet) clearEphemeralAssist(ip string) {
+	ps.mu.Lock()
+	var victims []*proxy
+	clearOne := func(target string) {
+		delete(ps.ephemeralPins, target)
+		delete(ps.ephemeralTokens, target)
+		if addr, err := netip.ParseAddr(target); err == nil {
+			if p := ps.byIP[addr]; p != nil {
+				delete(ps.byIP, addr)
+				if p.idle != nil {
+					p.idle.Stop()
+				}
+				victims = append(victims, p)
+			}
+		}
+		if ps.accountless != nil {
+			ps.accountless.putEphemeral(target, accountlessPeer{})
+		}
+	}
+	if ip == "" {
+		for k := range ps.ephemeralPins {
+			clearOne(k)
+		}
+	} else if addr, err := netip.ParseAddr(ip); err == nil {
+		clearOne(addr.String())
+	}
+	ps.mu.Unlock()
+	for _, p := range victims {
+		p.close()
+	}
+}
+
 // pinFor returns the verified SHA-256 hex of the phone's TLS public key (SPKI), or empty if not yet seen.
 func (ps *proxySet) pinFor(ip string) string {
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
@@ -2321,7 +2415,10 @@ func (ps *proxySet) pinFor(ip string) string {
 	norm := addr.String()
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
-	return ps.pinsLocked()[norm]
+	if p := ps.pinsLocked()[norm]; p != "" {
+		return p
+	}
+	return ps.ephemeralPins[norm]
 }
 
 func (ps *proxySet) pinsLocked() map[string]string {
@@ -2376,8 +2473,11 @@ func (ps *proxySet) pin(ip string, raw [][]byte) error {
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	got := hex.EncodeToString(sum[:])
 	ps.mu.Lock()
-	want, ok := ps.pinsLocked()[ip]
-	if !ok || want == "" {
+	want := ps.pinsLocked()[ip]
+	if want == "" {
+		want = ps.ephemeralPins[ip]
+	}
+	if want == "" {
 		ps.mu.Unlock()
 		return errors.New("the phone's key is not trusted yet")
 	}

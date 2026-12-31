@@ -295,12 +295,12 @@ class TailnetManager(
     }
 
     @Synchronized
-    internal fun startPairingInvitation(pin: String) {
+    internal fun startPairingInvitation(pin: String, assist: Boolean = false) {
         if (!accountless || !enabled || _state.value.status != TailnetState.Status.RUNNING || pin.isEmpty()) {
             invitations.cancel(TailcatInvitations.Phase.UNAVAILABLE, TailcatInvitations.CancelReason.FAILED)
             return
         }
-        val id = invitations.begin(pin)
+        val id = invitations.begin(pin, assist = assist)
         invitationClock.removeCallbacks(expireInvitation)
         invitationClock.postDelayed(expireInvitation, TailcatInvitations.LIFETIME_MS)
         tellHelper(JSONObject().put("cmd", "invite").put("invite", id).toString())
