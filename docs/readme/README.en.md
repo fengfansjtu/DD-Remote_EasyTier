@@ -55,11 +55,10 @@ The iPhone and iPad controller does not include EasyTier. Use one of the other m
 1. **Configure matching network credentials**: On both **Host** and **Controller**, set the exact same:
    - **Network Name**
    - **Network Secret** (the Host generates a random one on first use, and scanning or pasting its invitation copies it to the Controller; you can also set your own strong secret)
-2. **Built-in default Mainland China public nodes** (ready out of the box, or replace with your self-hosted `easytier-core` peers):
-   - `tcp://183.230.36.171:11010`
-   - `tcp://et1.fuis.top:11010`
-   - `tcp://easytier.weiai.org.cn:11010`
-   - `wss://bja-etpbc.teleseon.cn`
+2. **Built-in default public nodes** (ready out of the box, or replace with your self-hosted `easytier-core` peers):
+   - China, help the two devices connect directly but do not relay: `wss://bja-etpbc.teleseon.cn`, `wss://et.w0m.top`
+   - China, can relay: `txt://net.qicwken.top`, `txt://et.lctn.cc.cd`, `tcp://easytier.weiai.org.cn:11010`
+   - Overseas, can relay, as a fallback: `ws://161.33.207.13:51011`, `tcp://225284.xyz:11010`
 3. **Pair and connect**: Once both devices join the same EasyTier network, pair using the security verification code, one-time pairing code, and access password as usual.
 4. **What members can reach**: The Android device opens only DD-Remote's port (47820) to the network. A controller opens none, and neither forwards traffic for other members.
 

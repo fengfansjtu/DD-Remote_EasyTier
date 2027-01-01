@@ -40,6 +40,22 @@ data class EasyTierConfig(
         /** The default secret of every 0.4.1-easytier install: anyone can join its network, so it is never used again. */
         private const val PUBLIC_SECRET = "DD-Remote_EasyTier"
         val DEFAULT_PEERS = listOf(
+            // China: two that only help devices connect directly, then three that can also relay.
+            "wss://bja-etpbc.teleseon.cn",
+            "wss://et.w0m.top",
+            "txt://net.qicwken.top",
+            "txt://et.lctn.cc.cd",
+            "tcp://easytier.weiai.org.cn:11010",
+            // Overseas fallbacks that can relay.
+            "ws://161.33.207.13:51011",
+            "tcp://225284.xyz:11010",
+        )
+
+        /**
+         * The default nodes up to 0.5.1-easytier. They were saved with every network, so a saved list that still
+         * equals them was never edited and moves on to the current defaults.
+         */
+        private val PREVIOUS_DEFAULT_PEERS = listOf(
             "tcp://183.230.36.171:11010",
             "tcp://et1.fuis.top:11010",
             "tcp://easytier.weiai.org.cn:11010",
@@ -55,6 +71,7 @@ data class EasyTierConfig(
             .map { it.trim() }
             .filter { it.isNotEmpty() && !RETIRED_PEERS.contains(it.lowercase()) }
             .distinct()
+            .let { if (it == PREVIOUS_DEFAULT_PEERS) DEFAULT_PEERS else it }
 
         fun generateDefault(): EasyTierConfig {
             val rnd = SecureRandom()

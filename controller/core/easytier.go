@@ -49,6 +49,20 @@ const (
 var errPublicEasyTierSecret = errors.New("this network secret is public; use the one shown on the Android device")
 
 var defaultEasyTierPeers = []string{
+	// China: two that only help devices connect directly, then three that can also relay.
+	"wss://bja-etpbc.teleseon.cn",
+	"wss://et.w0m.top",
+	"txt://net.qicwken.top",
+	"txt://et.lctn.cc.cd",
+	"tcp://easytier.weiai.org.cn:11010",
+	// Overseas fallbacks that can relay.
+	"ws://161.33.207.13:51011",
+	"tcp://225284.xyz:11010",
+}
+
+// The default nodes up to 0.5.1-easytier. They were saved with every network, so a saved list that still equals
+// them was never edited and moves on to the current defaults.
+var previousEasyTierPeers = []string{
 	"tcp://183.230.36.171:11010",
 	"tcp://et1.fuis.top:11010",
 	"tcp://easytier.weiai.org.cn:11010",
@@ -200,7 +214,7 @@ func normalizeEasyTierConfig(cfg EasyTierConfig) EasyTierConfig {
 			}
 		}
 	}
-	if len(cleaned) == 0 {
+	if len(cleaned) == 0 || slices.Equal(cleaned, previousEasyTierPeers) {
 		cleaned = slices.Clone(defaultEasyTierPeers)
 	}
 	cfg.Peers = cleaned

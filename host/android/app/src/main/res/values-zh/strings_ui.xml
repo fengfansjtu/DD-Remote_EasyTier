@@ -592,7 +592,7 @@
     <string name="ui_easytier_network_name">网络名称</string>
     <string name="ui_easytier_network_secret">网络密钥</string>
     <string name="ui_easytier_peers">节点 / 中继地址</string>
-    <string name="ui_easytier_peers_hint">多个地址用逗号分隔，默认使用国内中继节点（183.230.36.171 等）</string>
+    <string name="ui_easytier_peers_hint">多个地址用逗号分隔，默认使用内置的国内和海外公共节点</string>
     <string name="ui_easytier_generate">随机生成</string>
     <string name="ui_easytier_save_connect">保存并连接</string>
     <string name="ui_easytier_saved">EasyTier 配置已保存</string>

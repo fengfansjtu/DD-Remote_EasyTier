@@ -600,7 +600,7 @@
     <string name="ui_easytier_network_name">Network name</string>
     <string name="ui_easytier_network_secret">Network secret</string>
     <string name="ui_easytier_peers">Peer / relay nodes</string>
-    <string name="ui_easytier_peers_hint">One or more URIs separated by commas (default: China relay nodes)</string>
+    <string name="ui_easytier_peers_hint">One or more URIs separated by commas (default: built-in public nodes in China and overseas)</string>
     <string name="ui_easytier_generate">Generate random</string>
     <string name="ui_easytier_save_connect">Save &amp; connect</string>
     <string name="ui_easytier_saved">EasyTier configuration saved</string>

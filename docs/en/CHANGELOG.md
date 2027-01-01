@@ -8,6 +8,11 @@
 All notable changes to DD-Remote are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.1-easytier.1] - 2027-01-01
+
+- Replaced the built-in EasyTier public nodes: five in China (two that only help devices connect directly, three that can also relay) and two overseas fallbacks that can relay. `tcp://183.230.36.171:11010` and `tcp://et1.fuis.top:11010` are gone from the list.
+- Devices still on the old default nodes move to the new list after the update. Node lists you edited stay as they are.
+
 ## [0.5.1-easytier] - 2026-12-31
 
 - Synced all new features and fixes from upstream DD-Remote 0.4.2, 0.5.0 and 0.5.1, listed under those versions below. Highlights are Remote Assist, app clones and secondary profiles, the redesigned Allowed Apps page, device nicknames, and switching back to a direct LAN connection when both devices rejoin the same Wi-Fi network.

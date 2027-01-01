@@ -55,11 +55,10 @@ iPhone 和 iPad 控制端不包含 EasyTier，请使用前三种方式。
 1. **填写网络凭据**：在**被控端（Host）**与**控制端（Controller）**的 EasyTier 设置中，配置完全一致的：
    - **网络名称（`Network Name`）**
    - **网络密钥（`Network Secret`）**（被控端首次启用时自动生成随机密钥；扫码或粘贴邀请链接时会自动同步到控制端，也可以自行设置高强度密钥）
-2. **默认内置中国大陆公共节点**（开箱即用，也可替换为自建 `easytier-core` 节点）：
-   - `tcp://183.230.36.171:11010`
-   - `tcp://et1.fuis.top:11010`
-   - `tcp://easytier.weiai.org.cn:11010`
-   - `wss://bja-etpbc.teleseon.cn`
+2. **默认内置公共节点**（开箱即用，也可替换为自建 `easytier-core` 节点）：
+   - 国内，只协助两端直连，不中转：`wss://bja-etpbc.teleseon.cn`、`wss://et.w0m.top`
+   - 国内，可中转：`txt://net.qicwken.top`、`txt://et.lctn.cc.cd`、`tcp://easytier.weiai.org.cn:11010`
+   - 海外，可中转，作为兜底：`ws://161.33.207.13:51011`、`tcp://225284.xyz:11010`
 3. **连接与配对**：两端接入同一 EasyTier 网络后，即可按原版流程核对安全校验码、输入一次性配对码与访问密码建立远程桌面连接。
 4. **网内权限**：Android 设备只对网内开放 DD远程 的端口（47820），控制端不开放任何端口，两端都不为其他成员转发流量。
 

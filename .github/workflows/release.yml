@@ -370,11 +370,19 @@ jobs:
             "### What's Changed" \
             "$notes_en" \
             "" \
-            "### Built-in EasyTier Nodes / 内置中国大陆默认公共节点" \
-            "- \`tcp://183.230.36.171:11010\`" \
-            "- \`tcp://et1.fuis.top:11010\`" \
-            "- \`tcp://easytier.weiai.org.cn:11010\`" \
+            "### Built-in EasyTier Nodes / 内置默认公共节点" \
+            "China, direct connections only / 国内，只协助直连：" \
             "- \`wss://bja-etpbc.teleseon.cn\`" \
+            "- \`wss://et.w0m.top\`" \
+            "" \
+            "China, can relay / 国内，可中转：" \
+            "- \`txt://net.qicwken.top\`" \
+            "- \`txt://et.lctn.cc.cd\`" \
+            "- \`tcp://easytier.weiai.org.cn:11010\`" \
+            "" \
+            "Overseas, can relay / 海外，可中转：" \
+            "- \`ws://161.33.207.13:51011\`" \
+            "- \`tcp://225284.xyz:11010\`" \
             "" \
             "### Android Signing Certificate / Android 签名证书 SHA-256" \
             "- $sig_note_en" \

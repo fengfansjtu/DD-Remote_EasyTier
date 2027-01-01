@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -286,6 +287,22 @@ echo e >> '`+ended+`'
 	data, _ := os.ReadFile(ended)
 	if got, want := bytes.Count(data, []byte("\n")), starts(); got != want || want != 8 {
 		t.Fatalf("%d of %d helpers ended", got, want)
+	}
+}
+
+// Networks saved with the old default nodes move to the current ones; a list the owner edited stays as it is.
+func TestEasyTierDefaultNodesMoveOn(t *testing.T) {
+	own := append(slices.Clone(previousEasyTierPeers), "tcp://192.0.2.1:11010")
+	for _, c := range []struct{ saved, want []string }{
+		{nil, defaultEasyTierPeers},
+		{previousEasyTierPeers, defaultEasyTierPeers},
+		{[]string{strings.Join(previousEasyTierPeers, ",")}, defaultEasyTierPeers}, // As an invitation carries them.
+		{previousEasyTierPeers[:2], previousEasyTierPeers[:2]},
+		{own, own},
+	} {
+		if got := normalizeEasyTierConfig(EasyTierConfig{Peers: c.saved}).Peers; !slices.Equal(got, c.want) {
+			t.Errorf("%v became %v", c.saved, got)
+		}
 	}
 }
 

@@ -29,10 +29,15 @@ use tokio::{
 };
 
 const DEFAULT_PUBLIC_PEERS: &[&str] = &[
-    "tcp://183.230.36.171:11010",
-    "tcp://et1.fuis.top:11010",
-    "tcp://easytier.weiai.org.cn:11010",
+    // China: two that only help devices connect directly, then three that can also relay.
     "wss://bja-etpbc.teleseon.cn",
+    "wss://et.w0m.top",
+    "txt://net.qicwken.top",
+    "txt://et.lctn.cc.cd",
+    "tcp://easytier.weiai.org.cn:11010",
+    // Overseas fallbacks that can relay.
+    "ws://161.33.207.13:51011",
+    "tcp://225284.xyz:11010",
 ];
 const MAX_ACTIVE_CONNS: usize = 64;
 const BRIDGE_TIMEOUT: Duration = Duration::from_secs(5);
