@@ -49,15 +49,16 @@ jobs:
 
   macos:
     needs: tag
+    permissions:
+      actions: write # starts the builds and cancels those no longer needed
+      contents: read
     uses: ./.github/workflows/macos-build.yml
     with:
       ref: refs/tags/${{ needs.tag.outputs.tag }}
-      runners: ${{ inputs.runner != 'all' && format('["{0}"]', inputs.runner) || '' }}
+      runners: ${{ inputs.runner != 'all' && inputs.runner || '' }}
 
   publish:
     needs: [tag, macos]
-    # Also runs when some runner types were unavailable; without any DMG the download below fails.
-    if: ${{ !cancelled() && needs.tag.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

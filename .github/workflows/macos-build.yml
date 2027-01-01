@@ -1,114 +1,90 @@
 # SPDX-FileCopyrightText: 2026 ybblab
 # SPDX-License-Identifier: Apache-2.0
 #
-# Builds the universal macOS Controller DMG for release.yml and macos-dmg.yml, as the artifact "macos-universal".
+# Provides the universal macOS Controller DMG for release.yml and macos-dmg.yml, as the artifact "macos-universal".
 # GitHub is often short of macOS runners and cancels a job that gets none within 15 minutes, so the same build is
-# queued on several runner types and one finished DMG is enough. A runner type that got no machine still marks the
-# run as failed; the "pick" job tells whether there is a DMG.
+# started on several runner types, each as its own run of macos-runner.yml. The first DMG is used and the other runs
+# are cancelled. The calling job must grant "actions: write".
 name: Build macOS DMG
 
 on:
   workflow_call:
     inputs:
       ref:
-        description: "Git ref to build (defaults to the caller's)"
+        description: "Git ref to build (defaults to the caller's commit)"
         type: string
         default: ""
       runners:
-        description: "JSON list of runner labels (defaults to all types below)"
+        description: "Runner types, separated by spaces (defaults to all types below)"
         type: string
         default: ""
 
 permissions:
+  actions: write
   contents: read
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Intel and Apple silicon runners build the same app: both CPUs are compiled on either.
-        runner: ${{ fromJSON(inputs.runners || '["macos-26-intel", "macos-26", "macos-15-intel"]') }}
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-
-      - uses: arduino/setup-protoc@v3
-        with:
-          version: "29.x"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: controller/core/go.mod
-          cache-dependency-path: controller/core/go.sum
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: easytier-helper
-
-      - name: Build macOS universal EasyTier helper and Controller DMG
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-        run: |
-          cargo build --manifest-path easytier-helper/Cargo.toml --release --target aarch64-apple-darwin
-          cargo build --manifest-path easytier-helper/Cargo.toml --release --target x86_64-apple-darwin
-          mkdir -p build/easytier
-          lipo -create \
-            easytier-helper/target/aarch64-apple-darwin/release/easytier-helper \
-            easytier-helper/target/x86_64-apple-darwin/release/easytier-helper \
-            -output build/easytier/ddremote-easytier
-          chmod 0755 build/easytier/ddremote-easytier
-
-          version=$(tr -d '[:space:]' < VERSION)
-          scripts/build-macos.sh
-          mkdir -p out
-          stage=$(mktemp -d)
-          trap 'rm -rf "$stage"' EXIT
-          cp -R build/macos/DD-Remote.app "$stage/"
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -quiet -volname "DD-Remote" -srcfolder "$stage" -format UDZO \
-            "out/DD-Remote-Controller-${version}-macos-universal.dmg"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-build-${{ matrix.runner }}
-          path: out/DD-Remote-Controller-*-macos-universal.dmg
-          if-no-files-found: error
-
-  pick:
-    needs: build
-    if: ${{ !cancelled() }}
+  first:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: macos-build-*
-          path: builds
-
-      - name: Pick one DMG
+      - name: Use the first DMG that is ready
+        env:
+          REF: ${{ inputs.ref || github.sha }}
+          # When two finish together, the first one listed is used.
+          RUNNERS: ${{ inputs.runners || 'macos-26-intel macos-26 macos-15-intel' }}
         run: |
-          mkdir out
-          # Prefer the macOS 26 runners: they have the Xcode version upstream releases are built with.
-          for runner in macos-26-intel macos-26 macos-15-intel; do
-            if [ -d "builds/macos-build-$runner" ]; then
-              cp "builds/macos-build-$runner"/*.dmg out/
-              echo "Using the DMG built on $runner" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
+          declare -A run_of
+          for runner in $RUNNERS; do
+            id=$(gh api -X POST "repos/$GH_REPO/actions/workflows/macos-runner.yml/dispatches" \
+              -f ref="$GITHUB_REF_NAME" -F return_run_details=true \
+              -f "inputs[runner]=$runner" -f "inputs[ref]=$REF" --jq .workflow_run_id) || continue
+            [ -n "$id" ] || continue
+            run_of[$runner]=$id
+            echo "$id" >> "$RUNNER_TEMP/macos-runs"
+            echo "$runner: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$id" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-          echo "::error::No DMG was built. If the build jobs never got a runner, GitHub was out of macOS machines: re-run the failed jobs later."
+
+          while [ "${#run_of[@]}" -gt 0 ]; do
+            sleep 30
+            for runner in $RUNNERS; do
+              id=${run_of[$runner]:-}
+              [ -n "$id" ] || continue
+              # A failed request is not a failed build: ask again in the next round.
+              state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '"\(.status) \(.conclusion)"') || continue
+              case "$state" in
+                "completed success")
+                  rm -rf out
+                  if gh run download "$id" --name macos-dmg --dir out; then
+                    echo "Using the DMG built on $runner" | tee -a "$GITHUB_STEP_SUMMARY"
+                    exit 0
+                  fi
+                  ;;
+                completed*)
+                  echo "No DMG from $runner: $state" | tee -a "$GITHUB_STEP_SUMMARY"
+                  unset "run_of[$runner]"
+                  ;;
+              esac
+            done
+          done
+          echo "::error::No DMG was built. If the builds never got a runner, GitHub was out of macOS machines: re-run this job later."
           exit 1
+
+      - name: Cancel the other builds
+        if: always() # also when this job itself is cancelled
+        run: |
+          [ -f "$RUNNER_TEMP/macos-runs" ] || exit 0
+          while read -r id; do
+            # Finished runs refuse this.
+            gh api -X POST "repos/$GH_REPO/actions/runs/$id/cancel" --silent 2>/dev/null && echo "Cancelled run $id" || true
+          done < "$RUNNER_TEMP/macos-runs"
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos-universal
           path: out/*.dmg
           if-no-files-found: error
-          overwrite: true # a re-run may pick again
+          overwrite: true # a re-run may use another one

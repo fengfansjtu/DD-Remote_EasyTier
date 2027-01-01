@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 ybblab
+# SPDX-License-Identifier: Apache-2.0
+#
+# Builds the universal macOS Controller DMG on one runner type. macos-build.yml starts one run per type and cancels
+# the ones it no longer needs: GitHub can cancel a run, but not a single job of one.
+name: macOS DMG on one runner
+run-name: macOS DMG on ${{ inputs.runner }} (${{ inputs.ref || github.ref_name }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner type"
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-26
+          - macos-15-intel
+      ref:
+        description: "Git ref to build (defaults to the one this runs on)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Intel and Apple silicon runners build the same app: both CPUs are compiled on either.
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: "29.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/core/go.mod
+          cache-dependency-path: controller/core/go.sum
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-helper
+
+      - name: Build macOS universal EasyTier helper and Controller DMG
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: |
+          cargo build --manifest-path easytier-helper/Cargo.toml --release --target aarch64-apple-darwin
+          cargo build --manifest-path easytier-helper/Cargo.toml --release --target x86_64-apple-darwin
+          mkdir -p build/easytier
+          lipo -create \
+            easytier-helper/target/aarch64-apple-darwin/release/easytier-helper \
+            easytier-helper/target/x86_64-apple-darwin/release/easytier-helper \
+            -output build/easytier/ddremote-easytier
+          chmod 0755 build/easytier/ddremote-easytier
+
+          version=$(tr -d '[:space:]' < VERSION)
+          scripts/build-macos.sh
+          mkdir -p out
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          cp -R build/macos/DD-Remote.app "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -quiet -volname "DD-Remote" -srcfolder "$stage" -format UDZO \
+            "out/DD-Remote-Controller-${version}-macos-universal.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: out/DD-Remote-Controller-*-macos-universal.dmg
+          if-no-files-found: error
